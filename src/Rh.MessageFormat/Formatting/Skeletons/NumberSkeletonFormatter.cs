@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Abstractions.Models;
 using Rh.MessageFormat.Ast;
 using Rh.MessageFormat.Ast.Elements;
@@ -345,15 +344,10 @@ internal static class NumberSkeletonFormatter
     }
 
     /// <summary>
-    /// Parsed CLDR currency patterns by pattern; locales share a handful of distinct patterns.
+    /// Parsed CLDR currency patterns, keyed by the pattern string. The keys come from the locale data,
+    /// not from user input, and locales share a few dozen distinct patterns, so the cache stays small.
     /// </summary>
     private static readonly ConcurrentDictionary<string, CurrencyPatternLayout> CurrencyPatternLayouts = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// Parsed CLDR currency pattern by data provider and locale (the value is null when the locale has
-    /// none), so a format call needs a single lookup. Bounded by the locales an application formats with.
-    /// </summary>
-    private static readonly ConditionalWeakTable<ICldrDataProvider, ConcurrentDictionary<string, CurrencyPatternLayout?>> CurrencyPatternLayoutsByLocale = new();
 
     private const char MinusSignPlaceholder = '\uE001';
 
@@ -362,17 +356,9 @@ internal static class NumberSkeletonFormatter
     /// </summary>
     private static CurrencyPatternLayout? GetCurrencyPatternLayout(ref FormatterContext ctx)
     {
-        var byLocale = CurrencyPatternLayoutsByLocale.GetValue(ctx.CldrDataProvider,
-            static _ => new ConcurrentDictionary<string, CurrencyPatternLayout?>(StringComparer.Ordinal));
-
-        if (byLocale.TryGetValue(ctx.Locale, out var layout))
-            return layout;
-
-        layout = TryGetCldrCurrencyPattern(ref ctx, out var pattern)
+        return TryGetCldrCurrencyPattern(ref ctx, out var pattern)
             ? CurrencyPatternLayouts.GetOrAdd(pattern, static p => ParseCurrencyPattern(p))
             : null;
-
-        return byLocale.GetOrAdd(ctx.Locale, layout);
     }
 
     private static CurrencyPatternLayout ParseCurrencyPattern(string pattern)
