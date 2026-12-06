@@ -19,7 +19,7 @@ public sealed class RbnfRuleSet
     public bool IsPrivate => Name.StartsWith("%%");
 
     /// <summary>
-    /// The rules in this set, ordered by base value.
+    /// The rules in this set as CLDR lists them, ordered by base value; <see cref="RbnfEngine"/> interprets them.
     /// </summary>
     public IReadOnlyList<RbnfRule> Rules { get; }
 
@@ -73,53 +73,4 @@ public sealed class RbnfRuleSet
     /// Gets the rule for NaN.
     /// </summary>
     public RbnfRule? NanRule => _nanRule;
-
-    /// <summary>
-    /// Finds the appropriate rule for a given number.
-    /// </summary>
-    public RbnfRule? FindRule(double number)
-    {
-        // Handle special cases
-        if (double.IsNaN(number))
-        {
-            return _nanRule;
-        }
-
-        if (double.IsInfinity(number))
-        {
-            return _infinityRule;
-        }
-
-        if (number < 0 && _negativeRule != null)
-        {
-            return _negativeRule;
-        }
-
-        if (number != Math.Floor(number) && _decimalRule != null)
-        {
-            return _decimalRule;
-        }
-
-        // Find the appropriate rule by base value
-        // Rules are ordered, so we find the largest base value <= number
-        RbnfRule? bestMatch = null;
-        foreach (var rule in Rules)
-        {
-            if (rule.RuleType != RbnfRuleType.Normal)
-            {
-                continue;
-            }
-
-            if (rule.BaseValue <= number)
-            {
-                bestMatch = rule;
-            }
-            else
-            {
-                break;
-            }
-        }
-
-        return bestMatch;
-    }
 }

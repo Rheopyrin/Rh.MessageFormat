@@ -1,3 +1,4 @@
+﻿using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -107,6 +108,69 @@ public partial class LocaleDataCollector
             return icuPattern;
         }
 
+        // Quoted text is literal: convert only the pattern letters outside quotes ("y. 'gada' d.")
+        var sb = new StringBuilder(icuPattern.Length + 8);
+        var segmentStart = 0;
+        var i = 0;
+        while (i < icuPattern.Length)
+        {
+            if (icuPattern[i] != '\'')
+            {
+                i++;
+                continue;
+            }
+
+            sb.Append(ConvertLetters(icuPattern.Substring(segmentStart, i - segmentStart)));
+
+            // "''" is an apostrophe, inside or outside quotes
+            if (i + 1 < icuPattern.Length && icuPattern[i + 1] == '\'')
+            {
+                sb.Append("\\'");
+                i += 2;
+                segmentStart = i;
+                continue;
+            }
+
+            var end = i + 1;
+            var literal = new StringBuilder();
+            while (end < icuPattern.Length)
+            {
+                if (icuPattern[end] == '\'')
+                {
+                    if (end + 1 < icuPattern.Length && icuPattern[end + 1] == '\'')
+                    {
+                        literal.Append('\'');
+                        end += 2;
+                        continue;
+                    }
+
+                    break;
+                }
+
+                literal.Append(icuPattern[end]);
+                end++;
+            }
+
+            // .NET takes every character after a backslash literally
+            foreach (var c in literal.ToString())
+            {
+                sb.Append('\\').Append(c);
+            }
+
+            i = end + 1;
+            segmentStart = i;
+        }
+
+        if (segmentStart < icuPattern.Length)
+        {
+            sb.Append(ConvertLetters(icuPattern.Substring(segmentStart)));
+        }
+
+        return sb.ToString();
+    }
+
+    private static string ConvertLetters(string icuPattern)
+    {
         var result = icuPattern;
 
         // Remove ICU optional section markers [...] - keep the content, remove brackets

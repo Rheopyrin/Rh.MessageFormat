@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Rh.MessageFormat.Abstractions.Models;
 using Rh.MessageFormat.Ast;
 using Rh.MessageFormat.Ast.Elements;
+using Rh.MessageFormat.Formatting.Dates;
 
 namespace Rh.MessageFormat.Formatting.Formatters;
 
@@ -85,7 +86,7 @@ internal static class WeekMetadata
     /// Gets the week data for the current locale.
     /// Falls back to ISO 8601 if not available.
     /// </summary>
-    private static WeekData GetWeekData(ref FormatterContext ctx)
+    internal static WeekData GetWeekData(ref FormatterContext ctx)
     {
         if (TryGetWeekData(ref ctx, out var weekData))
         {
@@ -128,7 +129,8 @@ internal static class WeekMetadata
     }
 
     /// <summary>
-    /// Calculates the week of year using the specified week rules.
+    /// Calculates the week of year using the specified week rules, as ICU does: the last days of December
+    /// can be in week 1 of the next year and the first days of January in the last week of the year before.
     /// </summary>
     /// <param name="date">The date to calculate the week for.</param>
     /// <param name="firstDay">The first day of the week.</param>
@@ -136,42 +138,6 @@ internal static class WeekMetadata
     /// <returns>The week number (1-53).</returns>
     public static int CalculateWeekOfYear(DateTime date, DayOfWeek firstDay, int minDays)
     {
-        // Find Jan 1 of the year
-        var jan1 = new DateTime(date.Year, 1, 1);
-
-        // Calculate what day of the week Jan 1 is (0-6, where 0 = firstDay)
-        var jan1DayOffset = ((int)jan1.DayOfWeek - (int)firstDay + 7) % 7;
-
-        // Days in the partial first week (before the first full week starts)
-        var daysInFirstPartialWeek = (7 - jan1DayOffset) % 7;
-
-        // Does the partial week count as week 1?
-        var firstWeekHasEnoughDays = daysInFirstPartialWeek == 0 || (7 - jan1DayOffset) >= minDays;
-
-        // Day of year (1-366)
-        var dayOfYear = date.DayOfYear;
-
-        if (firstWeekHasEnoughDays || daysInFirstPartialWeek == 0)
-        {
-            // Jan 1 is in week 1
-            var adjustedDay = dayOfYear + jan1DayOffset;
-            return (adjustedDay - 1) / 7 + 1;
-        }
-        else
-        {
-            // Jan 1 is in week 52/53 of the previous year
-            // The first full week of this year is week 1
-            if (dayOfYear <= daysInFirstPartialWeek)
-            {
-                // Date is in the partial week that belongs to the previous year
-                return CalculateWeekOfYear(jan1.AddDays(-1), firstDay, minDays);
-            }
-            else
-            {
-                // Date is after the partial week
-                var adjustedDay = dayOfYear - daysInFirstPartialWeek;
-                return (adjustedDay - 1) / 7 + 1;
-            }
-        }
+        return CalendarWeek.GetWeekOfYear(date, firstDay, minDays, out _);
     }
 }

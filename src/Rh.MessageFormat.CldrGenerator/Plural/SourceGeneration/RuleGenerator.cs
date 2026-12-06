@@ -84,6 +84,10 @@ public class RuleGenerator
 
                 var line = andCondition.OperandRight[innerOrIdx] switch
                 {
+                    // A range holds for whole numbers only: "n % 10 = 2..9" is false for 2.5
+                    RangeOperand range when IsAbsoluteValue(andCondition.OperandLeft) => andCondition.Relation == Relation.Equals
+                        ? $"context.NInRange({ModuloOf(andCondition.OperandLeft)}, {range.Start}, {range.End})"
+                        : $"!context.NInRange({ModuloOf(andCondition.OperandLeft)}, {range.Start}, {range.End})",
                     RangeOperand range => andCondition.Relation == Relation.Equals
                         ? $"{leftVariable} >= {range.Start} && {leftVariable} <= {range.End}"
                         : $"({leftVariable} < {range.Start} || {leftVariable} > {range.End})",
@@ -107,6 +111,21 @@ public class RuleGenerator
                 builder.Append(" && ");
             }
         }
+    }
+
+    private static bool IsAbsoluteValue(ILeftOperand operand)
+    {
+        return operand switch
+        {
+            VariableOperand op => op.Operand == OperandSymbol.AbsoluteValue,
+            ModuloOperand op => op.Operand == OperandSymbol.AbsoluteValue,
+            _ => false
+        };
+    }
+
+    private static int ModuloOf(ILeftOperand operand)
+    {
+        return operand is ModuloOperand op ? op.ModValue : 0;
     }
 
     private char OperandToVariable(OperandSymbol operand)

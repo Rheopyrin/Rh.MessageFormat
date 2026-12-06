@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Rh.MessageFormat.Formatting.Dates;
 using Rh.MessageFormat.Formatting.Formatters;
 using Rh.MessageFormat.Formatting.Skeletons;
 
@@ -89,6 +90,24 @@ internal sealed class TimeElement : MessageElement
         if (value == null)
         {
             return;
+        }
+
+        if (_style != TimeStyle.Custom && DateFormatting.TryGetCalendar(ref ctx, out var calendar))
+        {
+            var pattern = _style == TimeStyle.Skeleton && _skeleton != null
+                ? DateSkeletonMatcher.For(calendar).GetPattern(_skeleton)
+                : calendar.TimeFormats[_style switch
+                {
+                    TimeStyle.Full => DateFormatting.FullStyle,
+                    TimeStyle.Long => DateFormatting.LongStyle,
+                    TimeStyle.Short => DateFormatting.ShortStyle,
+                    _ => DateFormatting.MediumStyle
+                }];
+            if (pattern.Length > 0)
+            {
+                DateFormatting.Append(ref ctx, DateFormatting.ToZoned(value), pattern, calendar, output);
+                return;
+            }
         }
 
         var time = ConvertToDateTime(value);

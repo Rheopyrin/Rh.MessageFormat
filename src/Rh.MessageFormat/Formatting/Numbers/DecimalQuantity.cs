@@ -29,10 +29,24 @@ internal enum RoundingMode
 /// An exact decimal number used while formatting: a sign, a run of decimal digits and the power of ten
 /// of the last digit. Rounding works on the decimal digits, so 2.675 rounds as the decimal 2.675
 /// that was given, and <see cref="decimal"/> and <see cref="long"/> values keep every digit.
-/// Instances are mutable and owned by one formatting call.
+/// Instances are mutable and owned by one formatting call, which can <see cref="Release"/> them for reuse.
 /// </summary>
 internal sealed class DecimalQuantity
 {
+    // A formatting call needs at most a few quantities at once (a range has two, rounding adds one)
+    private const int MaxPooled = 8;
+
+    // Longer digit buffers (big decimals and BigIntegers) are left to the GC
+    private const int MaxPooledCapacity = 64;
+
+    // Room for the shortest round-trip form of a double ("-1.2345678901234567E-308")
+    private const int DoubleCharCapacity = 32;
+
+    private const int MinCapacity = 4;
+
+    [ThreadStatic] private static DecimalQuantity? _pool;
+    [ThreadStatic] private static int _pooledCount;
+
     // Digits from the most significant one; no leading or trailing zeros. Zero has no digits.
     private byte[] _digits;
     private int _count;
@@ -40,9 +54,53 @@ internal sealed class DecimalQuantity
     // Power of ten of the last digit
     private int _exponent;
 
+    // The next free quantity while this one is in the pool
+    private DecimalQuantity? _nextFree;
+    private bool _inPool;
+
     private DecimalQuantity(int capacity)
     {
-        _digits = new byte[Math.Max(capacity, 4)];
+        _digits = new byte[Math.Max(capacity, MinCapacity)];
+    }
+
+    /// <summary>A zero quantity with room for <paramref name="capacity"/> digits, from this thread's pool when it has one.</summary>
+    private static DecimalQuantity Create(int capacity)
+    {
+        var q = _pool;
+        if (q == null)
+        {
+            return new DecimalQuantity(capacity);
+        }
+
+        _pool = q._nextFree;
+        _pooledCount--;
+        q._nextFree = null;
+        q._inPool = false;
+        q._count = 0;
+        q._exponent = 0;
+        q.IsNegative = false;
+        q.IsNaN = false;
+        q.IsInfinity = false;
+        q.EnsureCapacity(capacity);
+        return q;
+    }
+
+    /// <summary>
+    /// Gives the quantity back for reuse by later formatting on this thread. The caller must own it (it came from
+    /// a factory method in the same formatting call and is not kept in options) and must not use it afterwards.
+    /// A quantity that is not released is simply collected.
+    /// </summary>
+    public void Release()
+    {
+        if (_inPool || _pooledCount >= MaxPooled || _digits.Length > MaxPooledCapacity)
+        {
+            return;
+        }
+
+        _inPool = true;
+        _nextFree = _pool;
+        _pool = this;
+        _pooledCount++;
     }
 
     /// <summary>True for a negative number, including negative zero.</summary>
@@ -78,12 +136,17 @@ internal sealed class DecimalQuantity
     {
         if (double.IsNaN(value))
         {
-            return new DecimalQuantity(1) { IsNaN = true };
+            var nan = Create(1);
+            nan.IsNaN = true;
+            return nan;
         }
 
         if (double.IsInfinity(value))
         {
-            return new DecimalQuantity(1) { IsInfinity = true, IsNegative = value < 0 };
+            var infinity = Create(1);
+            infinity.IsInfinity = true;
+            infinity.IsNegative = value < 0;
+            return infinity;
         }
 
         // Whole numbers that a long holds exactly skip the round-trip string
@@ -95,6 +158,12 @@ internal sealed class DecimalQuantity
         }
 
         // The shortest round-trip form is the decimal the double was written as (0.1, not 0.1000000000000000055)
+        Span<char> text = stackalloc char[DoubleCharCapacity];
+        if (value.TryFormat(text, out var length, Constants.Numbers.Patterns.RoundTrip, CultureInfo.InvariantCulture))
+        {
+            return ParseExact(text.Slice(0, length));
+        }
+
         return ParseExact(value.ToString(Constants.Numbers.Patterns.RoundTrip, CultureInfo.InvariantCulture));
     }
 
@@ -105,11 +174,24 @@ internal sealed class DecimalQuantity
             return FromDouble(value);
         }
 
+        Span<char> text = stackalloc char[DoubleCharCapacity];
+        if (value.TryFormat(text, out var length, Constants.Numbers.Patterns.RoundTrip, CultureInfo.InvariantCulture))
+        {
+            return ParseExact(text.Slice(0, length));
+        }
+
         return ParseExact(value.ToString(Constants.Numbers.Patterns.RoundTrip, CultureInfo.InvariantCulture));
     }
 
     public static DecimalQuantity FromDecimal(decimal value)
     {
+        // A decimal has at most 29 digits, a sign and a point
+        Span<char> text = stackalloc char[DoubleCharCapacity];
+        if (value.TryFormat(text, out var length, provider: CultureInfo.InvariantCulture))
+        {
+            return ParseExact(text.Slice(0, length));
+        }
+
         return ParseExact(value.ToString(CultureInfo.InvariantCulture));
     }
 
@@ -124,7 +206,7 @@ internal sealed class DecimalQuantity
 
     public static DecimalQuantity FromUnsigned(ulong value)
     {
-        var q = new DecimalQuantity(20);
+        var q = Create(20);
         if (value == 0)
         {
             return q;
@@ -177,11 +259,11 @@ internal sealed class DecimalQuantity
 
     private static bool IsFinite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
 
-    private static DecimalQuantity ParseExact(string text)
+    private static DecimalQuantity ParseExact(ReadOnlySpan<char> text)
     {
-        if (!TryParseDecimal(text.AsSpan(), out var q))
+        if (!TryParseDecimal(text, out var q))
         {
-            throw new MessageFormatterException($"'{text}' is not a decimal number.");
+            throw new MessageFormatterException($"'{text.ToString()}' is not a decimal number.");
         }
 
         return q;
@@ -199,7 +281,7 @@ internal sealed class DecimalQuantity
             pos++;
         }
 
-        var q = new DecimalQuantity(s.Length);
+        var q = Create(s.Length);
         var count = 0;
         var fractionDigits = 0;
         var sawDigit = false;
@@ -240,6 +322,7 @@ internal sealed class DecimalQuantity
 
         if (!sawDigit)
         {
+            q.Release();
             return false;
         }
 
@@ -248,6 +331,7 @@ internal sealed class DecimalQuantity
         {
             if (s[pos] != 'e' && s[pos] != 'E')
             {
+                q.Release();
                 return false;
             }
 
@@ -261,6 +345,7 @@ internal sealed class DecimalQuantity
 
             if (pos >= s.Length)
             {
+                q.Release();
                 return false;
             }
 
@@ -269,6 +354,7 @@ internal sealed class DecimalQuantity
                 var c = s[pos];
                 if (c < '0' || c > '9' || exponent > 100_000)
                 {
+                    q.Release();
                     return false;
                 }
 
@@ -303,14 +389,12 @@ internal sealed class DecimalQuantity
 
     public DecimalQuantity Clone()
     {
-        var q = new DecimalQuantity(_count)
-        {
-            _count = _count,
-            _exponent = _exponent,
-            IsNegative = IsNegative,
-            IsNaN = IsNaN,
-            IsInfinity = IsInfinity
-        };
+        var q = Create(_count);
+        q._count = _count;
+        q._exponent = _exponent;
+        q.IsNegative = IsNegative;
+        q.IsNaN = IsNaN;
+        q.IsInfinity = IsInfinity;
         Array.Copy(_digits, q._digits, _count);
         return q;
     }

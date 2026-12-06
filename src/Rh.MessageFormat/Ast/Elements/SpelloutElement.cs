@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Rh.MessageFormat.Formatting.Formatters;
 using Rh.MessageFormat.Formatting.Spellout;
 
 namespace Rh.MessageFormat.Ast.Elements;
@@ -10,6 +11,11 @@ namespace Rh.MessageFormat.Ast.Elements;
 /// </summary>
 internal enum SpelloutStyle
 {
+    /// <summary>
+    /// The locale's default rule set, as ICU's {n, spellout}: "%spellout-numbering".
+    /// </summary>
+    Default,
+
     /// <summary>
     /// Cardinal spellout (one, two, three, etc.).
     /// </summary>
@@ -77,64 +83,43 @@ internal sealed class SpelloutElement : MessageElement
 
     public override ElementType Type => ElementType.Spellout;
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public override void Format(ref FormatterContext ctx, StringBuilder output)
     {
         var value = ctx.GetDoubleValue(_variable);
+        var host = ctx.SpelloutHost;
 
-        // Try to get spellout data from CLDR
-        if (ctx.CldrDataProvider.TryGetSpelloutData(ctx.Locale, out var spelloutData) && spelloutData != null)
+        // Try to get spellout data from CLDR, for the locale and then for the fallback locale
+        if ((ctx.CldrDataProvider.TryGetSpelloutData(ctx.Locale, out var spelloutData) && spelloutData != null) ||
+            (ctx.FallbackLocale != null &&
+             ctx.CldrDataProvider.TryGetSpelloutData(ctx.FallbackLocale, out spelloutData) && spelloutData != null))
         {
-            string result;
-
-            if (_customRuleSet != null)
-            {
-                result = spelloutData.Format(value, _customRuleSet);
-            }
-            else
-            {
-                result = _style switch
-                {
-                    SpelloutStyle.Ordinal => spelloutData.FormatOrdinal(value),
-                    SpelloutStyle.Verbose => spelloutData.FormatVerbose(value),
-                    SpelloutStyle.Year => spelloutData.FormatYear(value),
-                    _ => spelloutData.FormatCardinal(value)
-                };
-            }
-
-            output.Append(result);
+            spelloutData.Format(value, GetRuleSetName(spelloutData), host, output);
+            return;
         }
-        else
+
+        // Without spellout data the number is written in digits
+        output.Append(host.FormatNumber(value, Constants.Spellout.DigitsPattern));
+    }
+
+    /// <summary>
+    /// The rule set of the style: {n, spellout} uses the locale's default rule set, as ICU does.
+    /// </summary>
+    private string GetRuleSetName(SpelloutData spelloutData)
+    {
+        if (_customRuleSet != null)
         {
-            // Fallback: Try fallback locale
-            if (ctx.FallbackLocale != null &&
-                ctx.CldrDataProvider.TryGetSpelloutData(ctx.FallbackLocale, out var fallbackData) &&
-                fallbackData != null)
-            {
-                string result;
-
-                if (_customRuleSet != null)
-                {
-                    result = fallbackData.Format(value, _customRuleSet);
-                }
-                else
-                {
-                    result = _style switch
-                    {
-                        SpelloutStyle.Ordinal => fallbackData.FormatOrdinal(value),
-                        SpelloutStyle.Verbose => fallbackData.FormatVerbose(value),
-                        SpelloutStyle.Year => fallbackData.FormatYear(value),
-                        _ => fallbackData.FormatCardinal(value)
-                    };
-                }
-
-                output.Append(result);
-            }
-            else
-            {
-                // Final fallback: just format the number
-                output.Append(value.ToString("N0", ctx.Culture));
-            }
+            return _customRuleSet;
         }
+
+        return _style switch
+        {
+            SpelloutStyle.Cardinal => Constants.Spellout.CardinalRuleSet,
+            SpelloutStyle.Ordinal => Constants.Spellout.OrdinalRuleSet,
+            SpelloutStyle.Verbose => spelloutData.HasRuleSet(Constants.Spellout.VerboseRuleSet)
+                ? Constants.Spellout.VerboseRuleSet
+                : Constants.Spellout.CardinalRuleSet,
+            SpelloutStyle.Year => Constants.Spellout.YearRuleSet,
+            _ => spelloutData.DefaultRuleSetName ?? Constants.Spellout.CardinalRuleSet
+        };
     }
 }

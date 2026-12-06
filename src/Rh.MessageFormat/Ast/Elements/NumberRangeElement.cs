@@ -94,9 +94,14 @@ internal sealed class NumberRangeElement : MessageElement
         var end = FormatToParts(endValue, ref ctx, approximately: false);
 
         // As in ICU, two numbers that are equal after rounding are one approximate number: "~5"
-        if (startValue.ValueEquals(endValue) && string.Equals(start.ToString(), end.ToString(), StringComparison.Ordinal))
+        var equal = startValue.ValueEquals(endValue) && string.Equals(start.ToString(), end.ToString(), StringComparison.Ordinal);
+        startValue.Release();
+        endValue.Release();
+        if (equal)
         {
-            output.Append(FormatToParts(ctx.GetNumber(_startVariable), ref ctx, approximately: true).ToString());
+            var value = ctx.GetNumber(_startVariable);
+            output.Append(FormatToParts(value, ref ctx, approximately: true).ToString());
+            value.Release();
             return;
         }
 

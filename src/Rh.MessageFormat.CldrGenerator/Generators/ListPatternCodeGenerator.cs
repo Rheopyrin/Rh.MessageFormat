@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 
 namespace Rh.MessageFormat.CldrGenerator.Generators;
@@ -38,7 +38,7 @@ public class ListPatternCodeGenerator
             return;
         }
 
-        var generatedLocales = new List<(string Locale, string ClassName)>();
+        var generatedLocales = new List<GeneratedLocale>();
 
         foreach (var localeDir in GetSupportedLocaleDirectories(mainPath))
         {
@@ -62,11 +62,8 @@ public class ListPatternCodeGenerator
 
                 var className = GetClassName(normalizedLocale);
                 var code = GenerateListPatternClass(normalizedLocale, className, data);
-
-                var filePath = Path.Combine(outputDir, $"{className}.g.cs");
-                await File.WriteAllTextAsync(filePath, code, ct);
-
-                generatedLocales.Add((normalizedLocale, className));
+                var fingerprint = GenerateListPatternClass(SharedLocaleData.NeutralName, SharedLocaleData.NeutralName, data);
+                generatedLocales.Add(new GeneratedLocale(normalizedLocale, className, code, fingerprint));
             }
             catch (Exception ex)
             {
@@ -74,10 +71,12 @@ public class ListPatternCodeGenerator
             }
         }
 
-        Console.WriteLine($"  Generated {generatedLocales.Count} list pattern classes.");
+        Console.WriteLine($"  Generated list pattern data for {generatedLocales.Count} locales.");
 
         // Generate the provider class
-        await GenerateProviderAsync(outputDir, generatedLocales, ct);
+        // Locales with the same data as their CLDR parent use the parent's class
+        var localeClasses = await SharedLocaleData.WriteAsync(_config, cldrRootDir, outputDir, generatedLocales, ct);
+        await GenerateProviderAsync(outputDir, localeClasses, ct);
     }
 
     private IEnumerable<string> GetSupportedLocaleDirectories(string basePath)
@@ -166,9 +165,13 @@ public class ListPatternCodeGenerator
         sb.AppendLine("{");
         sb.AppendLine($"    public static readonly string Locale = \"{locale}\";");
         sb.AppendLine();
-        sb.AppendLine("    private static Dictionary<string, ListPatternData>? _data;");
+        // The holder's type initializer builds the data once, on first use, safely across threads
+        sb.AppendLine("    public static Dictionary<string, ListPatternData> Data => Holder.Data;");
         sb.AppendLine();
-        sb.AppendLine("    public static Dictionary<string, ListPatternData> Data => _data ??= CreateData();");
+        sb.AppendLine("    private static class Holder");
+        sb.AppendLine("    {");
+        sb.AppendLine("        public static readonly Dictionary<string, ListPatternData> Data = CreateData();");
+        sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine("    private static Dictionary<string, ListPatternData> CreateData()");
         sb.AppendLine("    {");
@@ -258,16 +261,19 @@ public class ListPatternCodeGenerator
         sb.AppendLine();
         sb.AppendLine("    private static Dictionary<string, ListPatternData>? GetLocaleData(string locale)");
         sb.AppendLine("    {");
+        sb.AppendLine("        // The locale, then its CLDR parents: \"zh-TW\" is \"zh-Hant-TW\", then \"zh-Hant\" (never \"zh\")");
         sb.AppendLine("        if (_locales.TryGetValue(locale, out var factory))");
-        sb.AppendLine("            return factory();");
-        sb.AppendLine();
-        sb.AppendLine("        // Try base language fallback");
-        sb.AppendLine("        var dashIndex = locale.IndexOf('-');");
-        sb.AppendLine("        if (dashIndex > 0)");
         sb.AppendLine("        {");
-        sb.AppendLine("            var baseLocale = locale.Substring(0, dashIndex);");
-        sb.AppendLine("            if (_locales.TryGetValue(baseLocale, out factory))");
+        sb.AppendLine("            return factory();");
+        sb.AppendLine("        }");
+        sb.AppendLine();
+        sb.AppendLine("        var candidates = CldrLocaleFallback.GetCandidates(locale);");
+        sb.AppendLine("        for (var i = 0; i < candidates.Count; i++)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            if (_locales.TryGetValue(candidates[i], out factory))");
+        sb.AppendLine("            {");
         sb.AppendLine("                return factory();");
+        sb.AppendLine("            }");
         sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine("        return null;");

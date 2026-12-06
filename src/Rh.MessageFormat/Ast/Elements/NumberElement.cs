@@ -110,7 +110,7 @@ internal sealed class NumberElement : MessageElement
         // Skeleton formatting takes precedence
         if (_style == NumberStyle.Skeleton && _skeletonOptions != null)
         {
-            return NumberSkeletonFormatter.Format(ctx.GetNumber(_variable), _skeletonOptions, ref ctx);
+            return FormatQuantity(ctx.GetNumber(_variable), _skeletonOptions, ref ctx);
         }
 
         // Custom .NET format string (e.g., "0.00")
@@ -129,11 +129,19 @@ internal sealed class NumberElement : MessageElement
 
         return _style switch
         {
-            NumberStyle.Integer => NumberSkeletonFormatter.Format(ctx.GetNumber(_variable), IntegerStyle, ref ctx),
+            NumberStyle.Integer => FormatQuantity(ctx.GetNumber(_variable), IntegerStyle, ref ctx),
             NumberStyle.Currency => ctx.GetDoubleValue(_variable).ToString(Formats.Currency, ctx.Culture),
-            NumberStyle.Percent => NumberSkeletonFormatter.Format(ctx.GetNumber(_variable), PercentStyle, ref ctx),
-            _ => NumberSkeletonFormatter.Format(ctx.GetNumber(_variable), DefaultStyle, ref ctx)
+            NumberStyle.Percent => FormatQuantity(ctx.GetNumber(_variable), PercentStyle, ref ctx),
+            _ => FormatQuantity(ctx.GetNumber(_variable), DefaultStyle, ref ctx)
         };
+    }
+
+    /// <summary>Formats a quantity of this call and gives it back to the pool.</summary>
+    private static string FormatQuantity(DecimalQuantity quantity, NumberFormatOptions options, ref FormatterContext ctx)
+    {
+        var result = NumberSkeletonFormatter.Format(quantity, options, ref ctx);
+        quantity.Release();
+        return result;
     }
 
     /// <summary>

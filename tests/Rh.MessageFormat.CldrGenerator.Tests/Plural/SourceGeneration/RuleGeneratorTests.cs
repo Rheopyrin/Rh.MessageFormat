@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Rh.MessageFormat.CldrGenerator.Plural.Parsing;
 using Rh.MessageFormat.CldrGenerator.Plural.Parsing.AST;
 using Rh.MessageFormat.CldrGenerator.Plural.SourceGeneration;
@@ -117,8 +117,8 @@ public class RuleGeneratorTests
         var rule = CreateRule("n = 2..4");
         var code = GenerateCode(rule);
 
-        Assert.Contains("context.N >= 2", code);
-        Assert.Contains("context.N <= 4", code);
+        // A range holds for whole numbers only, so 2.5 is not in 2..4
+        Assert.Contains("context.NInRange(0, 2, 4)", code);
     }
 
     [Fact]
@@ -127,8 +127,7 @@ public class RuleGeneratorTests
         var rule = CreateRule("n != 12..14");
         var code = GenerateCode(rule);
 
-        Assert.Contains("context.N < 12", code);
-        Assert.Contains("context.N > 14", code);
+        Assert.Contains("!context.NInRange(0, 12, 14)", code);
     }
 
     #endregion
@@ -255,8 +254,7 @@ public class RuleGeneratorTests
 
         var code = GenerateCode(rule);
 
-        Assert.Contains("context.N % 100 >= 3", code);
-        Assert.Contains("context.N % 100 <= 10", code);
+        Assert.Contains("context.NInRange(100, 3, 10)", code);
         Assert.Contains("return \"few\"", code);
     }
 

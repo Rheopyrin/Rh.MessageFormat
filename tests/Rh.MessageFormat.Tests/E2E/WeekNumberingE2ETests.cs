@@ -231,16 +231,14 @@ public class WeekNumberingE2ETests
     #region Edge Cases - Year Boundaries
 
     [Fact]
-    public void E2E_WeekOfYear_ISO_Dec29_2025_LastWeekOf2025()
+    public void E2E_WeekOfYear_ISO_Dec29_2025_IsWeek1Of2026()
     {
-        // Dec 29, 2025 is Monday in the last week of 2025
-        // Note: Full ISO 8601 would assign this to week 1 of 2026,
-        // but our implementation reports weeks within the same calendar year
+        // Dec 29, 2025 is a Monday: its week has Jan 1-4, 2026, so it is week 1 of 2026 as in ICU and ISO 8601
         var args = new Dictionary<string, object?> { { "date", new DateTime(2025, 12, 29) } };
 
         var result = _formatter.FormatMessage("{date, date, ::w}", args);
 
-        Assert.Equal("53", result);
+        Assert.Equal("1", result);
     }
 
     [Fact]
@@ -266,17 +264,14 @@ public class WeekNumberingE2ETests
     }
 
     [Fact]
-    public void E2E_WeekOfYear_ISO_Dec31_2024()
+    public void E2E_WeekOfYear_ISO_Dec31_2024_IsWeek1Of2025()
     {
-        // 2024-12-31 is Tuesday in the last week of 2024
-        // Note: Full ISO 8601 would assign this to week 1 of 2025,
-        // but our implementation reports weeks within the same calendar year
+        // 2024-12-31 is a Tuesday: the week from Monday Dec 30 has Jan 1-5, 2025, so it is week 1 of 2025
         var args = new Dictionary<string, object?> { { "date", new DateTime(2024, 12, 31) } };
 
         var result = _formatter.FormatMessage("{date, date, ::w}", args);
 
-        // Dec 30 (Monday) starts week 53 of 2024
-        Assert.Equal("53", result);
+        Assert.Equal("1", result);
     }
 
     #endregion

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Rh.MessageFormat.Abstractions.Models;
@@ -7,6 +8,15 @@ namespace Rh.MessageFormat.Abstractions.Models;
 /// </summary>
 public readonly struct UnitData
 {
+    private const char KeySeparator = ':';
+    private const string OtherCount = "other";
+
+    private static readonly string[] Widths = { "long", "short", "narrow" };
+    private static readonly string[] Counts = { "zero", "one", "two", "few", "many", OtherCount, "per", "compound" };
+
+    // "long:one" and the other keys of the widths and counts, built once
+    private static readonly string[] Keys = BuildKeys();
+
     /// <summary>
     /// The unit identifier in CLDR format (e.g., "length-meter", "duration-hour").
     /// </summary>
@@ -42,18 +52,16 @@ public readonly struct UnitData
             return false;
         }
 
-        var key = $"{width}:{count}";
-        if (DisplayNames.TryGetValue(key, out var name))
+        if (DisplayNames.TryGetValue(GetKey(width, count), out var name))
         {
             displayName = name;
             return true;
         }
 
         // Fallback to "other" if specific count not found
-        if (count != "other")
+        if (count != OtherCount)
         {
-            key = $"{width}:other";
-            if (DisplayNames.TryGetValue(key, out name))
+            if (DisplayNames.TryGetValue(GetKey(width, OtherCount), out name))
             {
                 displayName = name;
                 return true;
@@ -62,5 +70,32 @@ public readonly struct UnitData
 
         displayName = string.Empty;
         return false;
+    }
+
+    /// <summary>
+    /// The key of <see cref="DisplayNames"/> for a width and a plural category or "per" ("long:one"), without
+    /// building a string for the CLDR widths and categories.
+    /// </summary>
+    public static string GetKey(string width, string count)
+    {
+        var widthIndex = Array.IndexOf(Widths, width);
+        var countIndex = Array.IndexOf(Counts, count);
+        return widthIndex >= 0 && countIndex >= 0
+            ? Keys[widthIndex * Counts.Length + countIndex]
+            : string.Concat(width, KeySeparator.ToString(), count);
+    }
+
+    private static string[] BuildKeys()
+    {
+        var keys = new string[Widths.Length * Counts.Length];
+        for (var w = 0; w < Widths.Length; w++)
+        {
+            for (var c = 0; c < Counts.Length; c++)
+            {
+                keys[w * Counts.Length + c] = string.Concat(Widths[w], KeySeparator.ToString(), Counts[c]);
+            }
+        }
+
+        return keys;
     }
 }

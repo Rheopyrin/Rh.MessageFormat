@@ -66,6 +66,19 @@ relied on the old output need checking:
   approximately sign: "~5", "≈5,00 €".
 - **Options.** A `MessageFormatter` copies its options when it is created. `MessageFormatterOptions.Default`
   can still be changed; the changes apply to formatters created afterwards.
+- **Plurals.** The category is chosen on the absolute value (-1 is "one" in English), and integer ranges in
+  the rules only match integers (2.5 is "other" in Lithuanian). `#` is replaced in the parsed message, not in
+  the output, and the number is written in the formatter's locale with grouping ("1,234,567 items").
+- **Dates and times.** `{d, date}`, `{t, time}` and `{dt, datetime}` with a style or a `::` skeleton use the
+  locale's CLDR patterns: skeletons are matched to CLDR `availableFormats` as ICU does (`::yMMMd` is
+  "Jan 15, 2024"), and the default styles are short for dates and datetimes and medium for times. Custom
+  patterns such as `{d, date, dd.MM.yyyy}` are still .NET format strings.
+- **Weeks.** The first day of the week and the minimal days of week 1 come from the locale's region (Sunday
+  and 1 in en-US, Monday and 4 in de). The last days of December can be in week 1 of the next year.
+- **Spellout.** `{n, spellout}` uses the locale's default rule set, `%spellout-numbering`, as ICU does.
+- **Locale fallback.** Locale data is looked up along the CLDR parent chain, so `zh-TW` gets traditional
+  Chinese and `en-AU` gets `en-001` before `en`. Regional variants such as `fr-CD` have their own data.
+- **Generator.** `Rh.MessageFormat.CldrGenerator` fails when a CLDR file it needs is missing.
 
 ## Quick Start
 
@@ -401,6 +414,26 @@ formatter.FormatMessage("{t, time, short}", new { t = now });
 formatter.FormatMessage("{dt, datetime, medium}", new { dt = now });
 ```
 
+The styles and skeletons use the locale's CLDR calendar data, as ICU does. A skeleton lists the fields to
+show; it is matched to the locale's CLDR `availableFormats`, and the order, separators and widths come from
+the locale:
+
+```csharp
+var d = new DateTime(2024, 1, 15, 13, 5, 0);
+
+formatter.FormatMessage("{d, date, ::yMMMd}", new { d });          // "Jan 15, 2024"
+new MessageFormatter("de").FormatMessage("{d, date, ::yMMMd}", new { d }); // "15. Jan. 2024"
+formatter.FormatMessage("{d, time, ::jm}", new { d });             // "1:05 PM" (U+202F before PM; j is the locale's hour: 13:05 in de)
+formatter.FormatMessage("{d, time, ::Bhm}", new { d });            // "1:05 in the afternoon"
+formatter.FormatMessage("{d, date, ::yw}", new { d });             // "week 3 of 2024"
+```
+
+Without a style, a date is short, a time is medium and a datetime is short. Week numbers follow the
+locale's region: the first day of the week and the minimal days of week 1 come from CLDR. A `DateTimeOffset`
+keeps its offset for the time zone fields (`z`, `O`, `X`, `x`); a UTC `DateTime` and a number (milliseconds
+since the Unix epoch) are UTC, and any other date is local time. A pattern that is neither a style nor a
+skeleton, such as `{d, date, dd.MM.yyyy}`, is a .NET custom format string.
+
 ### List Formatting
 
 > **Note:** Requires optional `Rh.MessageFormat.CldrData.Lists` package for locale-specific patterns.
@@ -487,7 +520,7 @@ dotnet add package Rh.MessageFormat.CldrData.Spellout
 
 **Basic Usage:**
 ```csharp
-// Cardinal numbers (default)
+// The locale's default rule set, %spellout-numbering, as in ICU
 formatter.FormatMessage("{n, spellout}", new { n = 42 });
 // Result: "forty-two"
 
@@ -531,13 +564,16 @@ frFormatter.FormatMessage("{n, spellout}", new { n = 21 });
 
 **Without the Spellout Package:**
 
-If the spellout package is not installed, the formatter falls back to standard numeric formatting:
+If the spellout package is not installed, the number is written in digits in the formatter's locale:
 
 ```csharp
 // Without Rh.MessageFormat.CldrData.Spellout installed:
-formatter.FormatMessage("{n, spellout}", new { n = 42 });
-// Result: "42" (falls back to number formatting)
+formatter.FormatMessage("{n, spellout}", new { n = 4200 });
+// Result: "4,200"
 ```
+
+In Native AOT and trimmed applications, register the package explicitly (see
+[Trimming and Native AOT](#trimming-and-native-aot)).
 
 ### Nested Messages
 
@@ -602,6 +638,25 @@ Two limitations to be aware of in trimmed/Native AOT applications:
   for nested values.
 - Value tuple element names are erased at runtime, so a tuple's values are exposed as
   `{Item1}`, `{Item2}`, etc.
+
+The optional data packages (spellout, units, lists, relative time, date ranges) register themselves when
+they are loaded. In a trimmed or Native AOT application nothing refers to them, so the trimmer removes them
+and, for example, `{n, spellout}` writes digits. Register the packages you use on the data provider:
+
+```csharp
+var options = new MessageFormatterOptions
+{
+    CldrDataProvider = new CldrDataProvider()
+        .UseSpellout()      // Rh.MessageFormat.CldrData.Spellout
+        .UseUnits()         // Rh.MessageFormat.CldrData.Units
+        .UseLists()         // Rh.MessageFormat.CldrData.Lists
+        .UseRelativeTime()  // Rh.MessageFormat.CldrData.RelativeTime
+        .UseDateRange()     // Rh.MessageFormat.CldrData.DateRange
+};
+var formatter = new MessageFormatter("en", options);
+```
+
+The extensions are in the `Rh.MessageFormat.CldrData.Services` namespace and can be called more than once.
 
 ### FormatComplexMessage - Nested Object Support
 
@@ -733,11 +788,15 @@ var formatter = provider.GetFormatter("en"); // Created and cached on first call
 
 ## Locale Fallback
 
-The formatter resolves locale data using a fallback chain:
+The formatter resolves locale data using the CLDR fallback chain:
 
-1. **Exact match** - e.g., `en-GB`
-2. **Base locale** - e.g., `en-GB` → `en`
+1. **Exact match** - e.g., `en-GB`. `en_GB` and `EN-gb` are read as `en-GB`; extensions such as `-u-nu-arab` are ignored.
+2. **CLDR parents** - e.g., `en-AU` → `en-001` → `en`, `es-MX` → `es-419` → `es`. A region where the language
+   is written in another script gets that script: `zh-TW` → `zh-Hant-TW` → `zh-Hant` (never the simplified `zh`),
+   `sr-ME` → `sr-Latn-ME` → `sr-Latn`.
 3. **Default fallback** - Configured via `DefaultFallbackLocale` (default: `null`)
+
+`CldrLocaleFallback.GetCandidates(locale)` returns the chain for a locale.
 
 > **Important:** `DefaultFallbackLocale` is `null` by default. You must explicitly set it to enable fallback behavior. If no locale can be resolved and no fallback is configured, an `InvalidLocaleException` is thrown.
 

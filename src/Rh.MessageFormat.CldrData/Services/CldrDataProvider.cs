@@ -116,7 +116,7 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
             return null;
         }
 
-        return _locales.TryGetValue(locale, out var factory) ? factory() : null;
+        return TryGetLocaleData(locale, out var data) ? data : null;
     }
 
     /// <inheritdoc />
@@ -132,6 +132,17 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
         {
             data = factory();
             return true;
+        }
+
+        // Then its CLDR parents: "zh-TW" is "zh-Hant-TW", then "zh-Hant"; "en_GB" is "en-GB"
+        var candidates = CldrLocaleFallback.GetCandidates(locale);
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            if (_locales.TryGetValue(candidates[i], out factory))
+            {
+                data = factory();
+                return true;
+            }
         }
 
         data = null;

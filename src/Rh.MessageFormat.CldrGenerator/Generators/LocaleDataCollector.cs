@@ -67,6 +67,7 @@ public partial class LocaleDataCollector
         // - Rh.MessageFormat.CldrData.DateRange
         await CollectDatePatternsAsync(result, ct);
         await CollectQuarterDataAsync(result, ct);
+        await CollectCalendarDataAsync(result, ct);
 
         // Collect supplemental data (applies to regions, not locales)
         await CollectWeekDataAsync(result, ct);

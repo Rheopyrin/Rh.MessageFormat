@@ -141,6 +141,12 @@ public interface ICldrLocaleData
     MonthData Months => default;
 
     /// <summary>
+    /// Gets the CLDR Gregorian calendar data of this locale: names, ICU patterns, <c>availableFormats</c>,
+    /// hour cycle and day periods. Null when the locale data has none.
+    /// </summary>
+    CalendarData? Calendar => null;
+
+    /// <summary>
     /// Gets the week configuration for this locale/region.
     /// Returns empty data by default for backward compatibility.
     /// </summary>

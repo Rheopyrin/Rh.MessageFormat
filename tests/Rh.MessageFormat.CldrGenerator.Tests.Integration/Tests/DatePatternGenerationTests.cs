@@ -1,3 +1,4 @@
+using Rh.MessageFormat.Abstractions.Models;
 using Rh.MessageFormat.CldrGenerator.Generators;
 using Rh.MessageFormat.CldrGenerator.Tests.Integration.Fixtures;
 using Rh.MessageFormat.CldrGenerator.Tests.Integration.Helpers;
@@ -165,5 +166,54 @@ public class DatePatternGenerationTests : IDisposable
     {
         Assert.NotNull(_validator);
         Assert.False(_validator.TestGetMonths("de").HasData);
+    }
+
+    [Fact]
+    public void Calendar_HasAvailableFormatsAsIcuPatterns()
+    {
+        Assert.NotNull(_validator);
+        var calendar = _validator.TestGetCalendar("en");
+
+        Assert.NotNull(calendar);
+        Assert.Equal("MMM d, y", calendar.AvailableFormats["yMMMd"]);
+        Assert.Equal("h:mm B", calendar.AvailableFormats["Bhm"]);
+        Assert.Equal("EEEE, MMMM d, y", calendar.DateFormats[0]);
+    }
+
+    [Fact]
+    public void Calendar_HasDayEraAndDayPeriodNames()
+    {
+        Assert.NotNull(_validator);
+        var calendar = _validator.TestGetCalendar("en");
+
+        Assert.NotNull(calendar);
+        Assert.Equal("Monday", calendar.GetDay(1, CalendarNameWidth.Wide, standAlone: false));
+        Assert.Equal("Mo", calendar.GetDay(1, CalendarNameWidth.Short, standAlone: false));
+        Assert.Equal("AD", calendar.GetEra(1, CalendarNameWidth.Abbreviated));
+        Assert.Equal("in the afternoon", calendar.GetDayPeriod(DayPeriod.Afternoon1, CalendarNameWidth.Wide));
+        Assert.Equal("{0} ({2}: {1})", calendar.AppendItems[4]);
+    }
+
+    [Theory]
+    [InlineData("en", 'h')]
+    [InlineData("de", 'H')]
+    public void Calendar_PreferredHour_ComesFromRegionTimeData(string locale, char expected)
+    {
+        Assert.NotNull(_validator);
+        var calendar = _validator.TestGetCalendar(locale);
+
+        Assert.NotNull(calendar);
+        Assert.Equal(expected, calendar.PreferredHour);
+    }
+
+    [Fact]
+    public void Calendar_DayPeriodRules_ComeFromLanguage()
+    {
+        Assert.NotNull(_validator);
+        var calendar = _validator.TestGetCalendar("en");
+
+        Assert.NotNull(calendar);
+        Assert.Contains(calendar.DayPeriodRules, rule => rule.Period == DayPeriod.Noon && rule.From == 720 && rule.Before == 720);
+        Assert.Contains(calendar.DayPeriodRules, rule => rule.Period == DayPeriod.Afternoon1 && rule.From == 720 && rule.Before == 1080);
     }
 }

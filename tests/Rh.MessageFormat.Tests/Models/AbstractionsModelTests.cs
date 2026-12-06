@@ -34,7 +34,7 @@ public class AbstractionsModelTests
 
         Assert.Equal(-5, ctx.Number);
         Assert.Equal(5, ctx.N); // N is absolute value
-        Assert.Equal(-5, ctx.I);
+        Assert.Equal(5, ctx.I); // i is the integer digits of n, the absolute value
         Assert.Equal(0, ctx.V);
         Assert.Equal(0, ctx.W);
         Assert.Equal(0, ctx.F);
@@ -171,7 +171,7 @@ public class AbstractionsModelTests
 
         Assert.Equal(-3.14, ctx.Number);
         Assert.Equal(3.14, ctx.N); // N is absolute value
-        Assert.Equal(-3, ctx.I);
+        Assert.Equal(3, ctx.I); // i is the integer digits of n, the absolute value
         Assert.Equal(2, ctx.V);
     }
 

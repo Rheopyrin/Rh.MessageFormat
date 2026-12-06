@@ -1,0 +1,14 @@
+{
+  "supplemental": {
+    "version": {
+      "_unicodeVersion": "16.0.0",
+      "_cldrVersion": "49"
+    },
+    "likelySubtags": {
+      "ar": "ar-Arab-EG",
+      "de": "de-Latn-DE",
+      "en": "en-Latn-US",
+      "und": "en-Latn-US"
+    }
+  }
+}

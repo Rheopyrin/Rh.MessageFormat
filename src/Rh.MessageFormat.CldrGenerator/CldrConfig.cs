@@ -1,4 +1,4 @@
-namespace Rh.MessageFormat.CldrGenerator;
+﻿namespace Rh.MessageFormat.CldrGenerator;
 
 public class CldrConfig
 {
@@ -36,6 +36,21 @@ public class CldrPaths
     public string ListPatternsFolder { get; set; } = string.Empty;
     public string ListPatternsFile { get; set; } = string.Empty;
     public string WeekDataJson { get; set; } = string.Empty;
+
+    /// <summary>CLDR time data: the preferred and allowed hour formats of each region ("j" and "C" skeletons).</summary>
+    public string TimeDataJson { get; set; } = string.Empty;
+
+    /// <summary>CLDR day period rules of each language ("morning1" from 06:00 before 12:00).</summary>
+    public string DayPeriodsJson { get; set; } = string.Empty;
+
+    /// <summary>The time zone names file of a locale (GMT format, hour format).</summary>
+    public string TimeZoneNamesFile { get; set; } = string.Empty;
+
+    /// <summary>CLDR likely subtags ("en" is "en-Latn-US"): the region of a locale without one; required.</summary>
+    public string LikelySubtagsJson { get; set; } = string.Empty;
+
+    /// <summary>CLDR parent locales ("en-AU" falls back to "en-001"); required.</summary>
+    public string ParentLocalesJson { get; set; } = string.Empty;
     public string RbnfFolder { get; set; } = string.Empty;
     public string NumberSystemsJson { get; set; } = string.Empty;
     public string NumbersFolder { get; set; } = string.Empty;

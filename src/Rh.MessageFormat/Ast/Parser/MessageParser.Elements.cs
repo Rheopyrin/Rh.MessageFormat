@@ -383,7 +383,7 @@ internal sealed partial class MessageParser
     {
         if (string.IsNullOrWhiteSpace(arguments))
         {
-            return new SpelloutElement(variable, SpelloutStyle.Cardinal, span);
+            return new SpelloutElement(variable, SpelloutStyle.Default, span);
         }
 
         var trimmed = arguments.Trim();

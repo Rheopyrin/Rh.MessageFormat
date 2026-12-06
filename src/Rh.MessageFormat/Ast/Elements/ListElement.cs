@@ -104,8 +104,14 @@ internal sealed class ListElement : MessageElement
 
         try
         {
-            var formatted = FormatList(items, ref ctx);
-            output.Append(formatted);
+            if (items.Count == 1)
+            {
+                output.Append(items[0]);
+            }
+            else
+            {
+                AppendJoined(output, GetPatterns(ref ctx), items);
+            }
         }
         finally
         {
@@ -157,26 +163,103 @@ internal sealed class ListElement : MessageElement
     }
 
     /// <summary>
-    /// Joins the items as ICU does: the "two" pattern for two items; otherwise the "start" pattern for the
-    /// first two, "middle" for each further one and "end" for the last. Text around the placeholders is kept.
+    /// Appends two or more items joined as ICU does: the "two" pattern for two items; otherwise the "start"
+    /// pattern for the first two, "middle" for each further one and "end" for the last. Text around the
+    /// placeholders is kept. A pattern is "pre{0}mid{1}post", so the nested patterns are written left to right:
+    /// the prefixes of end, middles and start, the first item, then each further item with its pattern's mid
+    /// before and post after it.
     /// </summary>
-    private string FormatList(IReadOnlyList<string> items, ref FormatterContext ctx)
+    internal static void AppendJoined(StringBuilder output, ListPatternData patterns, IReadOnlyList<string> items)
     {
-        if (items.Count == 0)
+        var count = items.Count;
+        if (count == 0)
         {
-            return Common.Empty;
+            return;
         }
 
-        if (items.Count == 1)
+        if (count == 1)
         {
-            return items[0];
+            output.Append(items[0]);
+            return;
         }
 
-        return JoinItems(GetPatterns(ref ctx), items);
+        if (count == 2)
+        {
+            var two = new PatternParts(patterns.Two);
+            if (!two.IsOrdered)
+            {
+                output.Append(JoinItems(patterns, items));
+                return;
+            }
+
+            two.AppendPrefix(output);
+            output.Append(items[0]);
+            two.AppendItem(output, items[1]);
+            return;
+        }
+
+        var start = new PatternParts(patterns.Start);
+        var middle = new PatternParts(patterns.Middle);
+        var end = new PatternParts(patterns.End);
+        if (!start.IsOrdered || !middle.IsOrdered || !end.IsOrdered)
+        {
+            output.Append(JoinItems(patterns, items));
+            return;
+        }
+
+        end.AppendPrefix(output);
+        for (var i = 2; i < count - 1; i++)
+        {
+            middle.AppendPrefix(output);
+        }
+
+        start.AppendPrefix(output);
+        output.Append(items[0]);
+        start.AppendItem(output, items[1]);
+        for (var i = 2; i < count - 1; i++)
+        {
+            middle.AppendItem(output, items[i]);
+        }
+
+        end.AppendItem(output, items[count - 1]);
     }
 
     /// <summary>
-    /// Joins two or more items with CLDR list patterns.
+    /// A list pattern split at its placeholders: "pre{0}mid{1}post".
+    /// </summary>
+    private readonly struct PatternParts
+    {
+        private readonly string _pattern;
+        private readonly int _first;
+        private readonly int _second;
+
+        public PatternParts(string pattern)
+        {
+            _pattern = pattern;
+            _first = pattern.IndexOf(Placeholders.First, StringComparison.Ordinal);
+            _second = pattern.IndexOf(Placeholders.Second, StringComparison.Ordinal);
+        }
+
+        /// <summary>True when the pattern has {0} before {1}; other patterns are joined as strings.</summary>
+        public bool IsOrdered => _first >= 0 && _second > _first;
+
+        public void AppendPrefix(StringBuilder output)
+        {
+            output.Append(_pattern, 0, _first);
+        }
+
+        /// <summary>Appends the text between the placeholders, the item and the text after it.</summary>
+        public void AppendItem(StringBuilder output, string item)
+        {
+            const int length = Placeholders.PlaceholderLength;
+            output.Append(_pattern, _first + length, _second - _first - length);
+            output.Append(item);
+            output.Append(_pattern, _second + length, _pattern.Length - _second - length);
+        }
+    }
+
+    /// <summary>
+    /// Joins two or more items with CLDR list patterns, for patterns that put {1} before {0}.
     /// </summary>
     internal static string JoinItems(ListPatternData patterns, IReadOnlyList<string> items)
     {

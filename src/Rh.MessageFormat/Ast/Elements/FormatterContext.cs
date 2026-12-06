@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Text;
 using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Abstractions.Models;
 using Rh.MessageFormat.Custom;
 using Rh.MessageFormat.Exceptions;
 using Rh.MessageFormat.Formatting;
+using Rh.MessageFormat.Formatting.Spellout;
 using Rh.MessageFormat.Formatting.Numbers;
 
 namespace Rh.MessageFormat.Ast.Elements;
@@ -38,6 +40,8 @@ internal ref struct FormatterContext
     private readonly string _locale;
     private readonly string? _fallbackLocale;
     private readonly ICldrDataProvider _cldrDataProvider;
+    private readonly IRbnfFormatHost _spelloutHost;
+    private readonly string? _localeDigits;
     private readonly IReadOnlyDictionary<string, CustomFormatterDelegate>? _customFormatters;
     private readonly IReadOnlyDictionary<string, TagHandler>? _tagHandlers;
     private readonly bool _requireAllVariables;
@@ -51,6 +55,8 @@ internal ref struct FormatterContext
         ICldrDataProvider cldrDataProvider,
         PluralRuleDelegate pluralizer,
         OrdinalRuleDelegate ordinalizer,
+        IRbnfFormatHost spelloutHost,
+        string? localeDigits,
         IReadOnlyDictionary<string, CustomFormatterDelegate>? customFormatters = null,
         IReadOnlyDictionary<string, TagHandler>? tagHandlers = null,
         bool requireAllVariables = false)
@@ -62,6 +68,8 @@ internal ref struct FormatterContext
         _cldrDataProvider = cldrDataProvider;
         _pluralizer = pluralizer;
         _ordinalizer = ordinalizer;
+        _spelloutHost = spelloutHost;
+        _localeDigits = localeDigits;
         _customFormatters = customFormatters;
         _tagHandlers = tagHandlers;
         _requireAllVariables = requireAllVariables;
@@ -101,6 +109,16 @@ internal ref struct FormatterContext
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => _cldrDataProvider;
+    }
+
+    /// <summary>
+    /// The locale services of spellout rules (digits, plural categories), created once per
+    /// <see cref="MessageFormatter"/>.
+    /// </summary>
+    public IRbnfFormatHost SpelloutHost
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _spelloutHost;
     }
 
     public bool RequireAllVariables
@@ -283,25 +301,45 @@ internal ref struct FormatterContext
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string TransformDigits(string input)
     {
-        if (string.IsNullOrEmpty(input))
+        if (_localeDigits == null || string.IsNullOrEmpty(input))
         {
             return input;
         }
 
-        // Try to get numbering system with locale fallback
-        var numberingSystem = GetNumberingSystemWithFallback();
-        if (string.IsNullOrEmpty(numberingSystem) || numberingSystem == Constants.NumberingSystems.Latin)
+        return NumberSystemTransformer.Transform(input, _localeDigits);
+    }
+
+    /// <summary>
+    /// Transforms the Latin digits that <paramref name="output"/> has from <paramref name="start"/> on to the
+    /// locale's default numbering system, in place.
+    /// </summary>
+    public void TransformDigits(StringBuilder output, int start)
+    {
+        var digits = _localeDigits;
+        if (digits == null || output.Length <= start)
         {
-            return input;
+            return;
         }
 
-        // Get digits for the numbering system
-        if (!_cldrDataProvider.TryGetNumberSystemDigits(numberingSystem, out var digits))
+        // One UTF-16 unit per digit: replace in place
+        if (digits.Length == 10)
         {
-            return input;
+            for (var i = start; i < output.Length; i++)
+            {
+                var c = output[i];
+                if (c >= '0' && c <= '9')
+                {
+                    output[i] = digits[c - '0'];
+                }
+            }
+
+            return;
         }
 
-        return NumberSystemTransformer.Transform(input, digits);
+        // Surrogate pairs: transform the appended text as a string
+        var text = output.ToString(start, output.Length - start);
+        output.Length = start;
+        output.Append(NumberSystemTransformer.Transform(text, digits));
     }
 
     /// <summary>
@@ -319,42 +357,31 @@ internal ref struct FormatterContext
     }
 
     /// <summary>
-    /// Gets the numbering system for the locale with fallback to base locale.
+    /// The digits of the locale's default numbering system, or null when it writes Latin digits. The data provider
+    /// resolves the locale along its CLDR parents ("ar-MA" has its own "latn", "fa-AF" comes from "fa"); the
+    /// fallback locale is used when it has no data. Resolved once per <see cref="MessageFormatter"/>.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private string? GetNumberingSystemWithFallback()
+    internal static string? ResolveLocaleDigits(ICldrDataProvider provider, string locale, string? fallbackLocale)
     {
-        // Try exact locale
-        if (_cldrDataProvider.TryGetLocaleData(_locale, out var localeData) && localeData != null)
+        string? numberingSystem = null;
+        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null)
         {
-            var ns = localeData.DefaultNumberingSystem;
-            if (!string.IsNullOrEmpty(ns) && ns != Constants.NumberingSystems.Latin)
-            {
-                return ns;
-            }
+            numberingSystem = localeData.DefaultNumberingSystem;
         }
 
-        // Try base locale (e.g., "bn" from "bn-BD")
-        var baseLocale = LocaleHelper.GetBaseLocale(_locale);
-        if (baseLocale != null && _cldrDataProvider.TryGetLocaleData(baseLocale, out localeData) && localeData != null)
+        if (string.IsNullOrEmpty(numberingSystem) && !string.IsNullOrEmpty(fallbackLocale) &&
+            !string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase) &&
+            provider.TryGetLocaleData(fallbackLocale!, out localeData) && localeData != null)
         {
-            var ns = localeData.DefaultNumberingSystem;
-            if (!string.IsNullOrEmpty(ns) && ns != Constants.NumberingSystems.Latin)
-            {
-                return ns;
-            }
+            numberingSystem = localeData.DefaultNumberingSystem;
         }
 
-        // Try fallback locale
-        if (!string.IsNullOrEmpty(_fallbackLocale) &&
-            !string.Equals(_locale, _fallbackLocale, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(numberingSystem) || numberingSystem == Constants.NumberingSystems.Latin ||
+            !provider.TryGetNumberSystemDigits(numberingSystem!, out var digits))
         {
-            if (_cldrDataProvider.TryGetLocaleData(_fallbackLocale, out localeData) && localeData != null)
-            {
-                return localeData.DefaultNumberingSystem;
-            }
+            return null;
         }
 
-        return null;
+        return digits;
     }
 }

@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 
 namespace Rh.MessageFormat.CldrGenerator.Generators;
 
@@ -165,16 +165,21 @@ public class SpelloutCodeGenerator
         sb.AppendLine("{");
         sb.AppendLine($"    public static readonly string Locale = \"{locale}\";");
         sb.AppendLine();
-        sb.AppendLine("    private static SpelloutData? _instance;");
+        // The holder's type initializer builds the data once, on first use, safely across threads
+        sb.AppendLine("    public static SpelloutData Instance => Holder.Instance;");
         sb.AppendLine();
-        sb.AppendLine("    public static SpelloutData Instance => _instance ??= CreateData();");
+        sb.AppendLine("    private static class Holder");
+        sb.AppendLine("    {");
+        sb.AppendLine("        public static readonly SpelloutData Instance = CreateData();");
+        sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine("    private static SpelloutData CreateData()");
         sb.AppendLine("    {");
         sb.AppendLine("        var ruleSets = new Dictionary<string, RbnfRuleSet>(StringComparer.Ordinal);");
         sb.AppendLine();
 
-        foreach (var (ruleSetName, rules) in data.RuleSets.OrderBy(kvp => kvp.Key))
+        // CLDR order: ICU's default rule set is the last public one when there is no "%spellout-numbering"
+        foreach (var (ruleSetName, rules) in data.RuleSets)
         {
             var safeRuleSetName = GetSafeIdentifier(ruleSetName);
             sb.AppendLine($"        // Rule set: {ruleSetName}");
@@ -250,17 +255,16 @@ public class SpelloutCodeGenerator
         sb.AppendLine("    /// </summary>");
         sb.AppendLine("    public static SpelloutData? GetSpelloutData(string locale)");
         sb.AppendLine("    {");
+        sb.AppendLine("        // The locale, then its CLDR parents: \"zh-TW\" is \"zh-Hant-TW\", then \"zh-Hant\" (never \"zh\")");
         sb.AppendLine("        if (_locales.TryGetValue(locale, out var factory))");
         sb.AppendLine("        {");
         sb.AppendLine("            return factory();");
         sb.AppendLine("        }");
         sb.AppendLine();
-        sb.AppendLine("        // Try base language fallback");
-        sb.AppendLine("        var dashIndex = locale.IndexOf('-');");
-        sb.AppendLine("        if (dashIndex > 0)");
+        sb.AppendLine("        var candidates = CldrLocaleFallback.GetCandidates(locale);");
+        sb.AppendLine("        for (var i = 0; i < candidates.Count; i++)");
         sb.AppendLine("        {");
-        sb.AppendLine("            var baseLocale = locale.Substring(0, dashIndex);");
-        sb.AppendLine("            if (_locales.TryGetValue(baseLocale, out factory))");
+        sb.AppendLine("            if (_locales.TryGetValue(candidates[i], out factory))");
         sb.AppendLine("            {");
         sb.AppendLine("                return factory();");
         sb.AppendLine("            }");

@@ -65,6 +65,8 @@ public class LocaleClassGenerator
             MonthsCode = GenerateMonthsCode(),
             HasWeekInfo = _data.WeekInfo != null,
             WeekInfoCode = GenerateWeekInfoCode(),
+            HasCalendar = _data.Calendar != null,
+            CalendarCode = GenerateCalendarCode(),
             // IntervalFormats moved to optional package: Rh.MessageFormat.CldrData.DateRange
             HasIntervalFormats = false,
             IntervalFormatsCode = string.Empty,
@@ -391,6 +393,57 @@ public class LocaleClassGenerator
 
         var m = _data.Months;
         return $"new MonthData({Array(m.FormatAbbreviated)}, {Array(m.FormatWide)}, {Array(m.StandAloneAbbreviated)}, {Array(m.StandAloneWide)})";
+    }
+
+    private string GenerateCalendarCode()
+    {
+        var c = _data.Calendar;
+        if (c == null)
+        {
+            return "null!";
+        }
+
+        const string Indent = "            ";
+
+        static string Literal(string? value) => value == null ? "null" : $"\"{EscapeString(value)}\"";
+
+        static string Strings(IEnumerable<string?> values) =>
+            "new[] { " + string.Join(", ", values.Select(Literal)) + " }";
+
+        static string NullableStrings(IEnumerable<string?> values) =>
+            "new string?[] { " + string.Join(", ", values.Select(Literal)) + " }";
+
+        static string Table(string?[]?[] rows) =>
+            "new string?[]?[]\n" + Indent + "{\n" +
+            string.Join(",\n", rows.Select(row => Indent + "    " + (row == null ? "null" : NullableStrings(row)))) +
+            "\n" + Indent + "}";
+
+        var sb = new StringBuilder();
+        sb.AppendLine("new CalendarData(");
+        sb.Append(Indent).Append(Table(c.Months)).AppendLine(",");
+        sb.Append(Indent).Append(Table(c.Days)).AppendLine(",");
+        sb.Append(Indent).Append(Table(c.Quarters)).AppendLine(",");
+        sb.Append(Indent).Append(Table(c.DayPeriods)).AppendLine(",");
+        sb.Append(Indent).Append(Table(c.Eras)).AppendLine(",");
+        sb.Append(Indent).Append(Strings(c.DateFormats)).AppendLine(",");
+        sb.Append(Indent).Append(Strings(c.TimeFormats)).AppendLine(",");
+        sb.Append(Indent).Append(Strings(c.DateTimeFormats)).AppendLine(",");
+        sb.Append(Indent).Append($"new Dictionary<string, string>({c.AvailableFormats.Count}, StringComparer.Ordinal)\n");
+        sb.Append(Indent).AppendLine("{");
+        sb.Append(string.Join(",\n", c.AvailableFormats.Select(kv => $"{Indent}    [{Literal(kv.Key)}] = {Literal(kv.Value)}")));
+        sb.AppendLine();
+        sb.Append(Indent).AppendLine("},");
+        sb.Append(Indent).Append(NullableStrings(c.AppendItems)).AppendLine(",");
+        sb.Append(Indent).Append(NullableStrings(c.FieldNames)).AppendLine(",");
+        sb.Append(Indent).Append($"'{c.PreferredHour[0]}'").AppendLine(",");
+        sb.Append(Indent).Append(Strings(c.AllowedHours)).AppendLine(",");
+        sb.Append(Indent).Append("new DayPeriodRule[] { ");
+        sb.Append(string.Join(", ", c.DayPeriodRules.Select(r => $"new((DayPeriod){r.Period}, {r.From}, {r.Before})")));
+        sb.AppendLine(" },");
+        sb.Append(Indent).Append(Literal(c.GmtFormat)).AppendLine(",");
+        sb.Append(Indent).Append(Literal(c.GmtZeroFormat)).AppendLine(",");
+        sb.Append(Indent).Append(Literal(c.HourFormat)).Append(')');
+        return sb.ToString();
     }
 
     private string GenerateWeekInfoCode()

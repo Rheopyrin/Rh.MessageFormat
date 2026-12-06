@@ -1,6 +1,4 @@
 using System;
-using System.Globalization;
-using System.Runtime.CompilerServices;
 
 namespace Rh.MessageFormat.Formatting;
 
@@ -9,139 +7,79 @@ namespace Rh.MessageFormat.Formatting;
 /// </summary>
 internal static class NumberSystemTransformer
 {
+    private const int DigitCount = 10;
+
+    // Longer results are built on the heap
+    private const int MaxStackChars = 512;
+
     /// <summary>
     /// Transforms Latin digits (0-9) to the specified numbering system.
     /// </summary>
     /// <param name="input">The input string containing Latin digits.</param>
-    /// <param name="digits">The 10 digit characters for the target numbering system (0-9).</param>
+    /// <param name="digits">The 10 digits of the numbering system, from 0 to 9, each one code point.</param>
     /// <returns>The transformed string, or the original if no transformation is needed.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string Transform(string input, string digits)
     {
-        if (string.IsNullOrEmpty(input) || string.IsNullOrEmpty(digits))
+        if (string.IsNullOrEmpty(input) || string.IsNullOrEmpty(digits) ||
+            input.AsSpan().IndexOfAnyInRange('0', '9') < 0)
         {
             return input;
         }
 
-        // Handle both simple (single char per digit) and complex (multi-char) numbering systems
-        var digitChars = GetDigitChars(digits);
-        if (digitChars == null || digitChars.Length != 10)
+        // Where each digit starts in the digit string; digits outside the BMP take two UTF-16 units
+        Span<int> starts = stackalloc int[DigitCount + 1];
+        if (!TryGetDigitStarts(digits, starts))
         {
             return input;
         }
 
-        // Fast path: check if any Latin digits are present
-        var hasDigits = false;
+        var length = 0;
+        foreach (var c in input)
+        {
+            length += c >= '0' && c <= '9' ? starts[c - '0' + 1] - starts[c - '0'] : 1;
+        }
+
+        Span<char> result = length <= MaxStackChars ? stackalloc char[length] : new char[length];
+        var position = 0;
         foreach (var c in input)
         {
             if (c >= '0' && c <= '9')
             {
-                hasDigits = true;
-                break;
+                var digit = digits.AsSpan(starts[c - '0'], starts[c - '0' + 1] - starts[c - '0']);
+                digit.CopyTo(result.Slice(position));
+                position += digit.Length;
             }
-        }
-
-        if (!hasDigits)
-        {
-            return input;
-        }
-
-        // Check if we can use the fast path (all target digits are single chars)
-        var allSingleChar = true;
-        foreach (var d in digitChars)
-        {
-            if (d.Length != 1)
+            else
             {
-                allSingleChar = false;
-                break;
+                result[position++] = c;
             }
-        }
-
-        if (allSingleChar)
-        {
-            return TransformSingleChar(input, digitChars);
-        }
-        else
-        {
-            return TransformMultiChar(input, digitChars);
-        }
-    }
-
-    /// <summary>
-    /// Fast path transformation when all target digits are single characters.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string TransformSingleChar(string input, string[] digitChars)
-    {
-        Span<char> result = input.Length <= 256
-            ? stackalloc char[input.Length]
-            : new char[input.Length];
-
-        for (var i = 0; i < input.Length; i++)
-        {
-            var c = input[i];
-            result[i] = (c >= '0' && c <= '9') ? digitChars[c - '0'][0] : c;
         }
 
         return new string(result);
     }
 
     /// <summary>
-    /// Slower path for numbering systems where some digits are multi-character (e.g., surrogate pairs).
+    /// Finds where each of the ten code points of <paramref name="digits"/> starts, with the end of the string
+    /// last; false when the string does not have exactly ten code points.
     /// </summary>
-    private static string TransformMultiChar(string input, string[] digitChars)
+    private static bool TryGetDigitStarts(string digits, Span<int> starts)
     {
-        // Calculate max possible output length
-        var maxLen = 0;
-        var maxDigitLen = 1;
-        foreach (var d in digitChars)
+        var position = 0;
+        for (var i = 0; i < DigitCount; i++)
         {
-            if (d.Length > maxDigitLen)
+            if (position >= digits.Length)
             {
-                maxDigitLen = d.Length;
+                return false;
             }
-        }
-        maxLen = input.Length * maxDigitLen;
 
-        Span<char> result = maxLen <= 512
-            ? stackalloc char[maxLen]
-            : new char[maxLen];
-
-        var resultIndex = 0;
-        for (var i = 0; i < input.Length; i++)
-        {
-            var c = input[i];
-            if (c >= '0' && c <= '9')
-            {
-                var digit = digitChars[c - '0'];
-                foreach (var dc in digit)
-                {
-                    result[resultIndex++] = dc;
-                }
-            }
-            else
-            {
-                result[resultIndex++] = c;
-            }
+            starts[i] = position;
+            position += char.IsHighSurrogate(digits[position]) && position + 1 < digits.Length &&
+                        char.IsLowSurrogate(digits[position + 1])
+                ? 2
+                : 1;
         }
 
-        return new string(result.Slice(0, resultIndex));
-    }
-
-    /// <summary>
-    /// Parses the digit string into individual grapheme clusters.
-    /// </summary>
-    private static string[]? GetDigitChars(string digits)
-    {
-        var enumerator = StringInfo.GetTextElementEnumerator(digits);
-        var result = new string[10];
-        var index = 0;
-
-        while (enumerator.MoveNext() && index < 10)
-        {
-            result[index++] = enumerator.GetTextElement();
-        }
-
-        return index == 10 ? result : null;
+        starts[DigitCount] = position;
+        return position == digits.Length;
     }
 }

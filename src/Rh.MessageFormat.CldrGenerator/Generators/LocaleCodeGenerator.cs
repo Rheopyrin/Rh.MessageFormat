@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Rh.MessageFormat.CldrGenerator.Templates;
 
 namespace Rh.MessageFormat.CldrGenerator.Generators;
@@ -100,6 +100,9 @@ public class LocaleCodeGenerator
 
         // Generate the provider registry with all locales (including those reusing classes)
         await GenerateProviderRegistryAsync(templateEngine, outputDir, locales, ct);
+
+        // Generate LocaleFallback.g.cs with CLDR parent locales and the scripts of multi-script languages
+        await LocaleFallbackCodeGenerator.GenerateAsync(_config, cldrRootDir, locales.Keys, outputDir, ct);
 
         Console.WriteLine($"Generation complete. Output directory: {outputDir}");
     }

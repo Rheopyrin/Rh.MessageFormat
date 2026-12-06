@@ -1,0 +1,26 @@
+{
+  "supplemental": {
+    "version": {
+      "_unicodeVersion": "16.0.0",
+      "_cldrVersion": "49"
+    },
+    "timeData": {
+      "001": {
+        "_allowed": "H h",
+        "_preferred": "H"
+      },
+      "DE": {
+        "_allowed": "H hB",
+        "_preferred": "H"
+      },
+      "US": {
+        "_allowed": "h hb H hB",
+        "_preferred": "h"
+      },
+      "EG": {
+        "_allowed": "h hB hb H",
+        "_preferred": "h"
+      }
+    }
+  }
+}

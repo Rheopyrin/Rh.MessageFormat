@@ -331,7 +331,7 @@ internal static class UnitMetadata
 
     private static bool TryGetExact(UnitData data, string width, string key, out string pattern)
     {
-        if (data.DisplayNames != null && data.DisplayNames.TryGetValue(string.Concat(width, Units.KeySeparator.ToString(), key), out var value))
+        if (data.DisplayNames != null && data.DisplayNames.TryGetValue(UnitData.GetKey(width, key), out var value))
         {
             pattern = value;
             return true;

@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 
 namespace Rh.MessageFormat.CldrGenerator.Generators;
@@ -8,6 +8,10 @@ namespace Rh.MessageFormat.CldrGenerator.Generators;
 /// </summary>
 public class RelativeTimeCodeGenerator
 {
+    // The data keys are "field:width"
+    private const char KeySeparator = ':';
+    private const string LongWidth = "long";
+
     private readonly CldrConfig _config;
 
     /// <summary>
@@ -52,7 +56,7 @@ public class RelativeTimeCodeGenerator
             return;
         }
 
-        var generatedLocales = new List<(string Locale, string ClassName)>();
+        var generatedLocales = new List<GeneratedLocale>();
 
         foreach (var localeDir in GetSupportedLocaleDirectories(mainPath))
         {
@@ -76,11 +80,8 @@ public class RelativeTimeCodeGenerator
 
                 var className = GetClassName(normalizedLocale);
                 var code = GenerateRelativeTimeClass(normalizedLocale, className, data);
-
-                var filePath = Path.Combine(outputDir, $"{className}.g.cs");
-                await File.WriteAllTextAsync(filePath, code, ct);
-
-                generatedLocales.Add((normalizedLocale, className));
+                var fingerprint = GenerateRelativeTimeClass(SharedLocaleData.NeutralName, SharedLocaleData.NeutralName, data);
+                generatedLocales.Add(new GeneratedLocale(normalizedLocale, className, code, fingerprint));
             }
             catch (Exception ex)
             {
@@ -88,10 +89,12 @@ public class RelativeTimeCodeGenerator
             }
         }
 
-        Console.WriteLine($"  Generated {generatedLocales.Count} relative time classes.");
+        Console.WriteLine($"  Generated relative time data for {generatedLocales.Count} locales.");
 
         // Generate the provider class
-        await GenerateProviderAsync(outputDir, generatedLocales, ct);
+        // Locales with the same data as their CLDR parent use the parent's class
+        var localeClasses = await SharedLocaleData.WriteAsync(_config, cldrRootDir, outputDir, generatedLocales, ct);
+        await GenerateProviderAsync(outputDir, localeClasses, ct);
     }
 
     private IEnumerable<string> GetSupportedLocaleDirectories(string basePath)
@@ -155,7 +158,7 @@ public class RelativeTimeCodeGenerator
                     continue;
                 }
 
-                var key = $"{baseField}:{width}";
+                var key = string.Concat(baseField, KeySeparator.ToString(), width);
                 var data = new LocaleRelativeTimeData
                 {
                     Field = baseField,
@@ -234,18 +237,25 @@ public class RelativeTimeCodeGenerator
         sb.AppendLine("{");
         sb.AppendLine($"    public static readonly string Locale = \"{locale}\";");
         sb.AppendLine();
-        sb.AppendLine("    private static Dictionary<string, RelativeTimeData>? _data;");
+        // The holder's type initializer builds the data once, on first use, safely across threads
+        sb.AppendLine("    public static Dictionary<(string Field, string Width), RelativeTimeData> Data => Holder.Data;");
         sb.AppendLine();
-        sb.AppendLine("    public static Dictionary<string, RelativeTimeData> Data => _data ??= CreateData();");
-        sb.AppendLine();
-        sb.AppendLine("    private static Dictionary<string, RelativeTimeData> CreateData()");
+        sb.AppendLine("    private static class Holder");
         sb.AppendLine("    {");
-        sb.AppendLine("        return new Dictionary<string, RelativeTimeData>(StringComparer.Ordinal)");
+        sb.AppendLine("        public static readonly Dictionary<(string Field, string Width), RelativeTimeData> Data = CreateData();");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    private static Dictionary<(string Field, string Width), RelativeTimeData> CreateData()");
+        sb.AppendLine("    {");
+        sb.AppendLine("        return new Dictionary<(string Field, string Width), RelativeTimeData>");
         sb.AppendLine("        {");
 
         foreach (var (key, rtData) in data.OrderBy(kvp => kvp.Key))
         {
-            sb.AppendLine($"            {{ \"{key}\", new RelativeTimeData(");
+            var separator = key.LastIndexOf(KeySeparator);
+            var field = key.Substring(0, separator);
+            var width = key.Substring(separator + 1);
+            sb.AppendLine($"            {{ (\"{EscapeString(field)}\", \"{EscapeString(width)}\"), new RelativeTimeData(");
             sb.AppendLine($"                \"{EscapeString(rtData.Field)}\",");
             sb.AppendLine($"                {(rtData.DisplayName != null ? $"\"{EscapeString(rtData.DisplayName)}\"" : "null")},");
 
@@ -331,7 +341,7 @@ public class RelativeTimeCodeGenerator
         sb.AppendLine("/// </summary>");
         sb.AppendLine("public static class RelativeTimeDataProvider");
         sb.AppendLine("{");
-        sb.AppendLine("    private static readonly Dictionary<string, Func<Dictionary<string, RelativeTimeData>>> _locales =");
+        sb.AppendLine("    private static readonly Dictionary<string, Func<Dictionary<(string Field, string Width), RelativeTimeData>>> _locales =");
         sb.AppendLine("        new(StringComparer.OrdinalIgnoreCase)");
         sb.AppendLine("    {");
 
@@ -358,35 +368,39 @@ public class RelativeTimeCodeGenerator
         sb.AppendLine("    {");
         sb.AppendLine("        var data = GetLocaleData(locale);");
         sb.AppendLine("        if (data == null)");
+        sb.AppendLine("        {");
         sb.AppendLine("            return null;");
+        sb.AppendLine("        }");
         sb.AppendLine();
-        sb.AppendLine("        var key = $\"{field}:{width}\";");
-        sb.AppendLine("        if (data.TryGetValue(key, out var result))");
+        sb.AppendLine("        if (data.TryGetValue((field, width), out var result))");
+        sb.AppendLine("        {");
         sb.AppendLine("            return result;");
+        sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine("        // Fallback to long width");
-        sb.AppendLine("        if (width != \"long\")");
+        sb.AppendLine($"        if (width != \"{LongWidth}\" && data.TryGetValue((field, \"{LongWidth}\"), out result))");
         sb.AppendLine("        {");
-        sb.AppendLine("            key = $\"{field}:long\";");
-        sb.AppendLine("            if (data.TryGetValue(key, out result))");
-        sb.AppendLine("                return result;");
+        sb.AppendLine("            return result;");
         sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine("        return null;");
         sb.AppendLine("    }");
         sb.AppendLine();
-        sb.AppendLine("    private static Dictionary<string, RelativeTimeData>? GetLocaleData(string locale)");
+        sb.AppendLine("    private static Dictionary<(string Field, string Width), RelativeTimeData>? GetLocaleData(string locale)");
         sb.AppendLine("    {");
+        sb.AppendLine("        // The locale, then its CLDR parents: \"zh-TW\" is \"zh-Hant-TW\", then \"zh-Hant\" (never \"zh\")");
         sb.AppendLine("        if (_locales.TryGetValue(locale, out var factory))");
-        sb.AppendLine("            return factory();");
-        sb.AppendLine();
-        sb.AppendLine("        // Try base language fallback");
-        sb.AppendLine("        var dashIndex = locale.IndexOf('-');");
-        sb.AppendLine("        if (dashIndex > 0)");
         sb.AppendLine("        {");
-        sb.AppendLine("            var baseLocale = locale.Substring(0, dashIndex);");
-        sb.AppendLine("            if (_locales.TryGetValue(baseLocale, out factory))");
+        sb.AppendLine("            return factory();");
+        sb.AppendLine("        }");
+        sb.AppendLine();
+        sb.AppendLine("        var candidates = CldrLocaleFallback.GetCandidates(locale);");
+        sb.AppendLine("        for (var i = 0; i < candidates.Count; i++)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            if (_locales.TryGetValue(candidates[i], out factory))");
+        sb.AppendLine("            {");
         sb.AppendLine("                return factory();");
+        sb.AppendLine("            }");
         sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine("        return null;");

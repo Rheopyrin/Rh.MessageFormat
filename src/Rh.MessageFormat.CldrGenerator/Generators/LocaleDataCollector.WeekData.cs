@@ -1,4 +1,4 @@
-namespace Rh.MessageFormat.CldrGenerator.Generators;
+﻿namespace Rh.MessageFormat.CldrGenerator.Generators;
 
 /// <summary>
 /// Week data collection from supplemental data.
@@ -46,14 +46,12 @@ public partial class LocaleDataCollector
             }
         }
 
-        // Apply week data to locales based on region
+        var likelySubtags = await ReadLikelySubtagsAsync(ct);
+
+        // Apply week data to locales based on region: the locale's own, else its likely one ("en" is in "US")
         foreach (var (locale, data) in locales)
         {
-            var region = GetRegionFromLocale(locale);
-            if (string.IsNullOrEmpty(region))
-            {
-                region = "001"; // World default
-            }
+            var region = GetRegionFromLocale(locale, likelySubtags) ?? WorldRegion;
 
             var weekInfo = new LocaleWeekData();
 
@@ -62,7 +60,7 @@ public partial class LocaleDataCollector
             {
                 weekInfo.FirstDay = fd;
             }
-            else if (firstDayByRegion.TryGetValue("001", out fd))
+            else if (firstDayByRegion.TryGetValue(WorldRegion, out fd))
             {
                 weekInfo.FirstDay = fd;
             }
@@ -76,7 +74,7 @@ public partial class LocaleDataCollector
             {
                 weekInfo.MinDays = md;
             }
-            else if (minDaysByRegion.TryGetValue("001", out md))
+            else if (minDaysByRegion.TryGetValue(WorldRegion, out md))
             {
                 weekInfo.MinDays = md;
             }
@@ -87,6 +85,33 @@ public partial class LocaleDataCollector
 
             data.WeekInfo = weekInfo;
         }
+    }
+
+    private const string WorldRegion = "001";
+
+    /// <summary>
+    /// Reads CLDR likely subtags: "en" → "en-Latn-US", "sr-Latn" → "sr-Latn-RS".
+    /// </summary>
+    private async Task<Dictionary<string, string>> ReadLikelySubtagsAsync(CancellationToken ct)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using var doc = await ReadRequiredSupplementalAsync(_config.Paths.LikelySubtagsJson, ct);
+        if (!doc.RootElement.TryGetProperty("supplemental", out var supplemental) ||
+            !supplemental.TryGetProperty("likelySubtags", out var likely))
+        {
+            throw new InvalidDataException($"The CLDR likely subtags have no supplemental.likelySubtags: {_config.Paths.LikelySubtagsJson}");
+        }
+
+        foreach (var prop in likely.EnumerateObject())
+        {
+            var value = prop.Value.GetString();
+            if (value != null)
+            {
+                result[prop.Name.Replace('_', '-')] = value.Replace('_', '-');
+            }
+        }
+
+        return result;
     }
 
     private static int ParseDayOfWeek(string? day)
@@ -104,18 +129,45 @@ public partial class LocaleDataCollector
         };
     }
 
-    private static string? GetRegionFromLocale(string locale)
+    /// <summary>
+    /// The region of a locale: its region subtag ("de-AT" → "AT", "zh-Hant-TW" → "TW"), else the region of its
+    /// likely subtags ("en" → "US", "zh-Hant" → "TW").
+    /// </summary>
+    internal static string? GetRegionFromLocale(string locale, IReadOnlyDictionary<string, string> likelySubtags)
     {
-        // Extract region from locale (e.g., "en-US" -> "US", "de-DE" -> "DE")
-        var dashIndex = locale.IndexOf('-');
-        if (dashIndex < 0)
+        var subtags = locale.Replace('_', '-').Split('-');
+        var region = FindRegion(subtags);
+        if (region != null)
         {
-            dashIndex = locale.IndexOf('_');
+            return region;
         }
 
-        if (dashIndex > 0 && dashIndex < locale.Length - 1)
+        // "sr-Latn" first, then "sr"
+        for (var count = subtags.Length; count >= 1; count--)
         {
-            return locale.Substring(dashIndex + 1).ToUpperInvariant();
+            if (likelySubtags.TryGetValue(string.Join("-", subtags.Take(count)), out var likely))
+            {
+                region = FindRegion(likely.Split('-'));
+                if (region != null)
+                {
+                    return region;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A region subtag: two letters or three digits after the language.</summary>
+    private static string? FindRegion(string[] subtags)
+    {
+        for (var i = 1; i < subtags.Length; i++)
+        {
+            var tag = subtags[i];
+            if ((tag.Length == 2 && tag.All(char.IsLetter)) || (tag.Length == 3 && tag.All(char.IsDigit)))
+            {
+                return tag.ToUpperInvariant();
+            }
         }
 
         return null;

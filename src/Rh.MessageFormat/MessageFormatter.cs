@@ -14,6 +14,7 @@ using Rh.MessageFormat.Ast.Parser;
 using Rh.MessageFormat.Custom;
 using Rh.MessageFormat.Exceptions;
 using Rh.MessageFormat.Formatting;
+using Rh.MessageFormat.Formatting.Formatters;
 using Rh.MessageFormat.Options;
 using Rh.MessageFormat.Pools;
 
@@ -55,6 +56,16 @@ public class MessageFormatter : IMessageFormatter
     ///     The ordinalizer delegate for the target locale.
     /// </summary>
     private readonly OrdinalRuleDelegate _ordinalizer;
+
+    /// <summary>
+    ///     The locale services of spellout rules (digits, plural categories), shared by every call.
+    /// </summary>
+    private readonly RbnfFormatHost _spelloutHost;
+
+    /// <summary>
+    ///     The digits of the locale's numbering system; null for Latin digits.
+    /// </summary>
+    private readonly string? _localeDigits;
 
     /// <summary>
     ///     The custom formatters dictionary (readonly).
@@ -138,6 +149,9 @@ public class MessageFormatter : IMessageFormatter
         var localeData = ResolveLocaleData(_locale, _fallbackLocale);
         _pluralizer = GetPluralizer(localeData);
         _ordinalizer = GetOrdinalizer(localeData);
+        _localeDigits = FormatterContext.ResolveLocaleDigits(_cldrDataProvider, _locale, _fallbackLocale);
+        _spelloutHost = new RbnfFormatHost(_culture, _locale, _fallbackLocale, _cldrDataProvider, _pluralizer,
+            _ordinalizer, _localeDigits);
 
         // Copy formatters and handlers, so later changes to the options don't affect this
         // instance and lookups are safe while other threads format.
@@ -503,9 +517,7 @@ public class MessageFormatter : IMessageFormatter
         var output = StringBuilderPool.Get();
         try
         {
-            var message = _parseCache != null
-                ? _parseCache.GetOrAdd(GetPatternHash(pattern, ignoreTag), _ => _parser.Parse(pattern, ignoreTag))
-                : _parser.Parse(pattern, ignoreTag);
+            var message = GetParsedMessage(pattern, ignoreTag);
 
             var ctx = new FormatterContext(
                 args,
@@ -515,6 +527,8 @@ public class MessageFormatter : IMessageFormatter
                 _cldrDataProvider,
                 _pluralizer,
                 _ordinalizer,
+                _spelloutHost,
+                _localeDigits,
                 _formatters,
                 _tagHandlers,
                 _requireAllVariables);
@@ -608,6 +622,23 @@ public class MessageFormatter : IMessageFormatter
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private OrdinalRuleDelegate GetOrdinalizer(ICldrLocaleData localeData) => localeData.GetOrdinalCategory;
+
+    /// <summary>
+    ///     Parses the pattern, or takes it from the cache. The factory is static and gets its state as a struct,
+    ///     so a call allocates nothing when the pattern is cached.
+    /// </summary>
+    private ParsedMessage GetParsedMessage(string pattern, bool ignoreTag)
+    {
+        if (_parseCache == null)
+        {
+            return _parser.Parse(pattern, ignoreTag);
+        }
+
+        return _parseCache.GetOrAdd(
+            GetPatternHash(pattern, ignoreTag),
+            static (_, state) => state.Parser.Parse(state.Pattern, state.IgnoreTag),
+            (Parser: _parser, Pattern: pattern, IgnoreTag: ignoreTag));
+    }
 
     /// <summary>
     ///     Computes a hash key for the pattern cache using XxHash128.

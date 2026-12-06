@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Ast.Elements;
@@ -34,7 +35,10 @@ internal static class NumberSkeletonFormatter
     /// </summary>
     public static string Format(double value, NumberFormatOptions options, ref FormatterContext ctx)
     {
-        return Format(DecimalQuantity.FromDouble(value), options, ref ctx);
+        var quantity = DecimalQuantity.FromDouble(value);
+        var result = Format(quantity, options, ref ctx);
+        quantity.Release();
+        return result;
     }
 
     /// <summary>
@@ -547,6 +551,7 @@ internal static class NumberSkeletonFormatter
             var step = DecimalQuantity.FromLong(increment);
             step.MultiplyByPowerOfTen(-digits);
             q.RoundToIncrement(step, mode);
+            step.Release();
         }
         else
         {
@@ -617,7 +622,6 @@ internal static class NumberSkeletonFormatter
             NaN = nfi.NaNSymbol;
             Grouping = grouping;
 
-            var sizes = currency ? nfi.CurrencyGroupSizes : nfi.NumberGroupSizes;
             if (grouping == GroupingStrategy.Thousands)
             {
                 PrimaryGroup = 3;
@@ -625,9 +629,51 @@ internal static class NumberSkeletonFormatter
             }
             else
             {
-                PrimaryGroup = sizes.Length > 0 ? sizes[0] : 3;
-                SecondaryGroup = sizes.Length > 1 ? sizes[1] : PrimaryGroup;
+                var sizes = GroupSizes.Of(nfi);
+                PrimaryGroup = currency ? sizes.CurrencyPrimary : sizes.NumberPrimary;
+                SecondaryGroup = currency ? sizes.CurrencySecondary : sizes.NumberSecondary;
             }
+        }
+    }
+
+    /// <summary>
+    /// The group sizes of a <see cref="NumberFormatInfo"/>, read once: its NumberGroupSizes and CurrencyGroupSizes
+    /// properties copy their arrays on every read. The entries go away with the NumberFormatInfo.
+    /// </summary>
+    private sealed class GroupSizes
+    {
+        private const int DefaultGroupSize = 3;
+
+        private static readonly ConditionalWeakTable<NumberFormatInfo, GroupSizes> Cache = new();
+
+        public readonly int NumberPrimary;
+        public readonly int NumberSecondary;
+        public readonly int CurrencyPrimary;
+        public readonly int CurrencySecondary;
+
+        private GroupSizes(NumberFormatInfo nfi)
+        {
+            Read(nfi.NumberGroupSizes, out NumberPrimary, out NumberSecondary);
+            Read(nfi.CurrencyGroupSizes, out CurrencyPrimary, out CurrencySecondary);
+        }
+
+        public static GroupSizes Of(NumberFormatInfo nfi)
+        {
+            // A writable NumberFormatInfo can still change its sizes
+            if (!nfi.IsReadOnly)
+            {
+                return new GroupSizes(nfi);
+            }
+
+            return Cache.TryGetValue(nfi, out var sizes)
+                ? sizes
+                : Cache.GetValue(nfi, static n => new GroupSizes(n));
+        }
+
+        private static void Read(int[] sizes, out int primary, out int secondary)
+        {
+            primary = sizes.Length > 0 ? sizes[0] : DefaultGroupSize;
+            secondary = sizes.Length > 1 ? sizes[1] : primary;
         }
     }
 

@@ -19,11 +19,12 @@ public class PluralContextTests
     }
 
     [Theory]
-    [InlineData("-12312.213213", -12312)]
+    [InlineData("-12312.213213", 12312)]
     [InlineData("12312.213213", 12312)]
-    [InlineData("-12312", -12312)]
+    [InlineData("-12312", 12312)]
     [InlineData("12312", 12312)]
     [InlineData("0", 0)]
+    // CLDR operands describe the absolute value: i of -12312 is 12312
     public void Parses_I(string s, double expectedI)
     {
         var ctx = new PluralContext(s);

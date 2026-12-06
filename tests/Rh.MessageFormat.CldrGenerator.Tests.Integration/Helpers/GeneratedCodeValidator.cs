@@ -113,6 +113,11 @@ public sealed class GeneratedCodeValidator
     public MonthData TestGetMonths(string locale) => GetLocaleDataInstance(locale)?.Months ?? default;
 
     /// <summary>
+    /// Gets the generated Gregorian calendar data of a locale, or null.
+    /// </summary>
+    public CalendarData? TestGetCalendar(string locale) => GetLocaleDataInstance(locale)?.Calendar;
+
+    /// <summary>
     /// Calls the generated CurrencyFractions.TryGetDigits for a currency code.
     /// </summary>
     public int? TestGetCurrencyFractionDigits(string currencyCode)

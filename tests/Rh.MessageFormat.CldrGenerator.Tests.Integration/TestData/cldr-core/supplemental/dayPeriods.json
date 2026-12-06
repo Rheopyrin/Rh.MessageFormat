@@ -1,0 +1,93 @@
+{
+  "supplemental": {
+    "version": {
+      "_unicodeVersion": "16.0.0",
+      "_cldrVersion": "49"
+    },
+    "dayPeriodRuleSet": {
+      "ar": {
+        "afternoon1": {
+          "_before": "13:00",
+          "_from": "12:00"
+        },
+        "afternoon2": {
+          "_before": "18:00",
+          "_from": "13:00"
+        },
+        "evening1": {
+          "_before": "24:00",
+          "_from": "18:00"
+        },
+        "morning1": {
+          "_before": "06:00",
+          "_from": "03:00"
+        },
+        "morning2": {
+          "_before": "12:00",
+          "_from": "06:00"
+        },
+        "night1": {
+          "_before": "01:00",
+          "_from": "00:00"
+        },
+        "night2": {
+          "_before": "03:00",
+          "_from": "01:00"
+        }
+      },
+      "de": {
+        "afternoon1": {
+          "_before": "13:00",
+          "_from": "12:00"
+        },
+        "afternoon2": {
+          "_before": "18:00",
+          "_from": "13:00"
+        },
+        "evening1": {
+          "_before": "24:00",
+          "_from": "18:00"
+        },
+        "midnight": {
+          "_at": "00:00"
+        },
+        "morning1": {
+          "_before": "10:00",
+          "_from": "05:00"
+        },
+        "morning2": {
+          "_before": "12:00",
+          "_from": "10:00"
+        },
+        "night1": {
+          "_before": "05:00",
+          "_from": "00:00"
+        }
+      },
+      "en": {
+        "afternoon1": {
+          "_before": "18:00",
+          "_from": "12:00"
+        },
+        "evening1": {
+          "_before": "21:00",
+          "_from": "18:00"
+        },
+        "midnight": {
+          "_at": "00:00"
+        },
+        "morning1": {
+          "_before": "12:00",
+          "_from": "00:00"
+        },
+        "night1": {
+          "_before": "24:00",
+          "_from": "21:00"
+        },
+        "noon": {
+          "_at": "12:00"
+        }
+      }
+    }
+  }
+}

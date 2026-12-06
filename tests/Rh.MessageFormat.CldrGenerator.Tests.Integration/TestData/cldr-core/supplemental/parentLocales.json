@@ -1,0 +1,16 @@
+{
+  "supplemental": {
+    "version": {
+      "_unicodeVersion": "16.0.0",
+      "_cldrVersion": "49"
+    },
+    "parentLocales": {
+      "parentLocale": {
+        "en-150": "en-001",
+        "en-AU": "en-001",
+        "en-GB": "en-001",
+        "en-IN": "en-001"
+      }
+    }
+  }
+}

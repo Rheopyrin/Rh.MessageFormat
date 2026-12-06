@@ -52,7 +52,22 @@ internal sealed class DurationElement : MessageElement
         DurationUnitFormat.Units.HOUR, DurationUnitFormat.Units.MINUTE, DurationUnitFormat.Units.SECOND
     };
 
+    // The keys of the CLDR duration units, in UnitOrder
+    private static readonly string[] UnitKeys =
+    {
+        Units.DurationPrefix + DurationUnitFormat.Units.YEAR, Units.DurationPrefix + DurationUnitFormat.Units.MONTH,
+        Units.DurationPrefix + DurationUnitFormat.Units.DAY, Units.DurationPrefix + DurationUnitFormat.Units.HOUR,
+        Units.DurationPrefix + DurationUnitFormat.Units.MINUTE, Units.DurationPrefix + DurationUnitFormat.Units.SECOND
+    };
+
     private const string DefaultTemplate = Constants.Duration.DefaultTemplate;
+    private const int SecondIndex = 5;
+    private const int SecondsPerMinute = 60;
+    private const int SecondsPerHour = 3600;
+    private const int TimerDigits = Constants.Duration.UnitFormat.TimerDigits;
+
+    // The formatted units of one call, reused on the thread; formatting a unit never formats another duration
+    [ThreadStatic] private static List<string>? _items;
 
     private readonly string _variable;
     private readonly DurationStyle _style;
@@ -93,12 +108,7 @@ internal sealed class DurationElement : MessageElement
 
         if (_style == DurationStyle.Timer)
         {
-            var timer = new DurationUnitFormat(ctx.Locale, new DurationUnitFormatOptions
-            {
-                Style = DurationUnitFormat.Styles.TIMER,
-                Format = Constants.Duration.TimerTemplate
-            });
-            output.Append(ctx.TransformDigits(timer.Format(seconds)));
+            AppendTimer(seconds, ref ctx, output);
             return;
         }
 
@@ -110,47 +120,93 @@ internal sealed class DurationElement : MessageElement
         };
 
         var negative = seconds < 0;
-        var buckets = SplitInBuckets(Math.Abs(seconds));
+        Span<long> buckets = stackalloc long[UnitOrder.Length];
+        buckets.Clear();
+        SplitInBuckets(Math.Abs(seconds), buckets);
 
-        output.Append(_customFormat == null
-            ? FormatList(buckets, negative, width, ref ctx)
-            : FormatTemplate(buckets, negative, width, ref ctx));
+        if (_customFormat == null)
+        {
+            AppendList(buckets, negative, width, ref ctx, output);
+        }
+        else
+        {
+            output.Append(FormatTemplate(buckets, negative, width, ref ctx));
+        }
+    }
+
+    /// <summary>
+    /// The timer style, "h:mm:ss" as in ICU: hours are not padded, a negative duration has the sign in front.
+    /// </summary>
+    private static void AppendTimer(double seconds, ref FormatterContext ctx, StringBuilder output)
+    {
+        var start = output.Length;
+        if (seconds < 0)
+        {
+            output.Append(ctx.Culture.NumberFormat.NegativeSign);
+            seconds = -seconds;
+        }
+
+        var total = (long)seconds;
+        AppendPadded(output, total / SecondsPerHour, 1);
+        output.Append(Constants.Duration.TimerSeparator);
+        AppendPadded(output, total % SecondsPerHour / SecondsPerMinute, TimerDigits);
+        output.Append(Constants.Duration.TimerSeparator);
+        AppendPadded(output, total % SecondsPerMinute, TimerDigits);
+        ctx.TransformDigits(output, start);
+    }
+
+    private static void AppendPadded(StringBuilder output, long value, int minDigits)
+    {
+        Span<char> digits = stackalloc char[20];
+        value.TryFormat(digits, out var length, provider: CultureInfo.InvariantCulture);
+        output.Append(Constants.Numbers.Symbols.RequiredDigit, Math.Max(0, minDigits - length));
+        output.Append(digits.Slice(0, length));
     }
 
     /// <summary>
     /// The non-zero units joined with the locale's unit list pattern; "0 seconds" for a zero duration.
     /// </summary>
-    private string FormatList(long[] buckets, bool negative, string width, ref FormatterContext ctx)
+    private void AppendList(scoped ReadOnlySpan<long> buckets, bool negative, string width, ref FormatterContext ctx,
+        StringBuilder output)
     {
-        var items = new List<string>(UnitOrder.Length);
-        for (var i = 0; i < UnitOrder.Length; i++)
+        var items = _items ??= new List<string>(UnitOrder.Length);
+        items.Clear();
+        try
         {
-            if (buckets[i] != 0 && HasUnit(UnitOrder[i]))
+            for (var i = 0; i < UnitOrder.Length; i++)
             {
-                items.Add(FormatUnit(UnitOrder[i], buckets[i], negative && items.Count == 0, width, ref ctx));
+                if (buckets[i] != 0 && HasUnit(UnitOrder[i]))
+                {
+                    items.Add(FormatUnit(i, buckets[i], negative && items.Count == 0, width, ref ctx));
+                }
             }
+
+            if (items.Count == 0)
+            {
+                output.Append(FormatUnit(LowestUnit(), 0, false, width, ref ctx));
+                return;
+            }
+
+            var listWidth = width switch
+            {
+                Styles.Short => WidthTypes.Short,
+                Styles.Narrow => WidthTypes.Narrow,
+                _ => WidthTypes.Long
+            };
+
+            var patterns = ListPatternMetadata.GetPatterns(ref ctx, StyleTypes.Unit, listWidth);
+            ListElement.AppendJoined(output, patterns, items);
         }
-
-        if (items.Count == 0)
+        finally
         {
-            return FormatUnit(LowestUnit(), 0, false, width, ref ctx);
+            items.Clear();
         }
-
-        var listWidth = width switch
-        {
-            Styles.Short => WidthTypes.Short,
-            Styles.Narrow => WidthTypes.Narrow,
-            _ => WidthTypes.Long
-        };
-
-        var patterns = ListPatternMetadata.GetPatterns(ref ctx, StyleTypes.Unit, listWidth);
-        return ListElement.JoinItems(patterns, items);
     }
 
     /// <summary>
     /// A custom template ("{hours}:{minutes}"): zero units are left out and the whitespace around them collapses.
     /// </summary>
-    private string FormatTemplate(long[] buckets, bool negative, string width, ref FormatterContext ctx)
+    private string FormatTemplate(scoped ReadOnlySpan<long> buckets, bool negative, string width, ref FormatterContext ctx)
     {
         var parts = new List<(bool IsLiteral, string Text)>(_segments.Length);
         var signShown = false;
@@ -163,10 +219,11 @@ internal sealed class DurationElement : MessageElement
                 continue;
             }
 
-            var value = buckets[Array.IndexOf(UnitOrder, unit)];
+            var index = Array.IndexOf(UnitOrder, unit);
+            var value = buckets[index];
             if (value != 0)
             {
-                parts.Add((false, FormatUnit(unit, value, negative && !signShown, width, ref ctx)));
+                parts.Add((false, FormatUnit(index, value, negative && !signShown, width, ref ctx)));
                 signShown = true;
             }
         }
@@ -213,13 +270,15 @@ internal sealed class DurationElement : MessageElement
     /// <summary>
     /// Formats one unit with the locale's CLDR pattern ("{0} hours"), or English names without CLDR data.
     /// </summary>
-    private static string FormatUnit(string unit, long value, bool negative, string width, ref FormatterContext ctx)
+    private static string FormatUnit(int unitIndex, long value, bool negative, string width, ref FormatterContext ctx)
     {
+        var unit = UnitOrder[unitIndex];
         var quantity = DecimalQuantity.FromLong(negative ? -value : value);
         var operands = quantity.ToPluralOperands(0);
         var number = NumberElement.FormatInteger(quantity, ref ctx);
+        quantity.Release();
 
-        if (UnitMetadata.TryGetUnitPattern(ref ctx, Units.DurationPrefix + unit, width, operands, out var pattern))
+        if (UnitMetadata.TryGetUnitPattern(ref ctx, UnitKeys[unitIndex], width, operands, out var pattern))
         {
             return pattern.Replace(Placeholders.First, number);
         }
@@ -267,25 +326,24 @@ internal sealed class DurationElement : MessageElement
         return false;
     }
 
-    private string LowestUnit()
+    private int LowestUnit()
     {
         for (var i = UnitOrder.Length - 1; i >= 0; i--)
         {
             if (HasUnit(UnitOrder[i]))
             {
-                return UnitOrder[i];
+                return i;
             }
         }
-        return DurationUnitFormat.Units.SECOND;
+        return SecondIndex;
     }
 
     /// <summary>
     /// Splits a non-negative number of seconds into the units the template uses, largest first.
     /// Units the template leaves out carry into the next smaller one.
     /// </summary>
-    private long[] SplitInBuckets(double seconds)
+    private void SplitInBuckets(double seconds, Span<long> buckets)
     {
-        var buckets = new long[UnitOrder.Length];
         for (var i = 0; i < UnitOrder.Length; i++)
         {
             if (!HasUnit(UnitOrder[i]))
@@ -297,7 +355,6 @@ internal sealed class DurationElement : MessageElement
             buckets[i] = (long)(seconds / unitSeconds);
             seconds %= unitSeconds;
         }
-        return buckets;
     }
 
     private static (string? Unit, string Text)[] ParseTemplate(string template)

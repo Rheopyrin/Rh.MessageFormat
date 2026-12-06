@@ -109,6 +109,8 @@ public class LocaleTemplateData
     public string MonthsCode { get; init; } = "";
     public bool HasWeekInfo { get; init; }
     public string WeekInfoCode { get; init; } = "";
+    public bool HasCalendar { get; init; }
+    public string CalendarCode { get; init; } = "";
     public bool HasIntervalFormats { get; init; }
     public string IntervalFormatsCode { get; init; } = "";
     public bool HasNumberingSystem { get; init; }

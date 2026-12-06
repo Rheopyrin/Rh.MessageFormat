@@ -596,9 +596,6 @@ internal static class Constants
         /// <summary>The compound pattern when the locale has none.</summary>
         public const string DefaultCompoundPattern = "{0}/{1}";
 
-        /// <summary>Separates the width and the key of a unit display name ("short:per").</summary>
-        public const char KeySeparator = ':';
-
         /// <summary>
         /// Unit display width types.
         /// </summary>
@@ -766,6 +763,20 @@ internal static class Constants
     }
 
     /// <summary>
+    /// Spellout formatting constants.
+    /// </summary>
+    public static class Spellout
+    {
+        /// <summary>The decimal pattern for a number without spellout data.</summary>
+        public const string DigitsPattern = "#,##0.###";
+
+        public const string CardinalRuleSet = "%spellout-cardinal";
+        public const string OrdinalRuleSet = "%spellout-ordinal";
+        public const string VerboseRuleSet = "%spellout-cardinal-verbose";
+        public const string YearRuleSet = "%spellout-numbering-year";
+    }
+
+    /// <summary>
     /// Spellout style names of the message syntax: {n, spellout, ordinal}.
     /// </summary>
     public static class SpelloutStyles
@@ -798,6 +809,9 @@ internal static class Constants
 
         /// <summary>The template of the timer style.</summary>
         public const string TimerTemplate = "{hours}:{minutes}:{seconds}";
+
+        /// <summary>The separator of the timer style ("1:30:00").</summary>
+        public const char TimerSeparator = ':';
 
         /// <summary>The template of the word styles: every non-zero unit, largest first.</summary>
         public const string DefaultTemplate = "{years} {months} {days} {hours} {minutes} {seconds}";

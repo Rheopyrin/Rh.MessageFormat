@@ -78,6 +78,11 @@ public class LocaleData
     public LocaleWeekData? WeekInfo { get; set; }
 
     /// <summary>
+    /// Gregorian calendar data for ICU date formatting (names, ICU patterns, availableFormats, hour cycle).
+    /// </summary>
+    public LocaleCalendarData? Calendar { get; set; }
+
+    /// <summary>
     /// Interval format patterns for date ranges.
     /// </summary>
     public LocaleIntervalFormatData? IntervalFormats { get; set; }
@@ -292,4 +297,37 @@ public class LocaleIntervalFormatData
     /// Value: patterns by greatest difference field
     /// </summary>
     public Dictionary<string, Dictionary<char, string>> Skeletons { get; set; } = new();
+}
+
+/// <summary>
+/// Gregorian calendar data for ICU date formatting. Name tables are rows by context and width, see
+/// <c>CalendarData</c>.
+/// </summary>
+public class LocaleCalendarData
+{
+    public string[]?[] Months { get; set; } = Array.Empty<string[]?>();
+    public string[]?[] Days { get; set; } = Array.Empty<string[]?>();
+    public string[]?[] Quarters { get; set; } = Array.Empty<string[]?>();
+    public string[]?[] DayPeriods { get; set; } = Array.Empty<string[]?>();
+    public string[]?[] Eras { get; set; } = Array.Empty<string[]?>();
+    public string[] DateFormats { get; set; } = Array.Empty<string>();
+    public string[] TimeFormats { get; set; } = Array.Empty<string>();
+    public string[] DateTimeFormats { get; set; } = Array.Empty<string>();
+    public Dictionary<string, string> AvailableFormats { get; set; } = new(StringComparer.Ordinal);
+    public string?[] AppendItems { get; set; } = Array.Empty<string?>();
+    public string?[] FieldNames { get; set; } = Array.Empty<string?>();
+    public string PreferredHour { get; set; } = "H";
+    public string[] AllowedHours { get; set; } = { "H" };
+    public List<LocaleDayPeriodRule> DayPeriodRules { get; set; } = new();
+    public string GmtFormat { get; set; } = "GMT{0}";
+    public string GmtZeroFormat { get; set; } = "GMT";
+    public string HourFormat { get; set; } = "+HH:mm;-HH:mm";
+}
+
+/// <summary>A day period rule in minutes of the day; From equal to Before is an "at" rule.</summary>
+public class LocaleDayPeriodRule
+{
+    public int Period { get; set; }
+    public int From { get; set; }
+    public int Before { get; set; }
 }
