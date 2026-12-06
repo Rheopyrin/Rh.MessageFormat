@@ -126,6 +126,7 @@ internal static class Constants
             public const string UnitWidthNarrow = "unit-width-narrow";
             public const string UnitWidthFullName = "unit-width-full-name";
             public const string UnitWidthIsoCode = "unit-width-iso-code";
+            public const string PrecisionInteger = "precision-integer";
 
             // Currency display
             public const string CurrencySymbol = "currency-symbol";
@@ -220,6 +221,18 @@ internal static class Constants
 
             /// <summary>Week of year (01-53), 2-digit padding.</summary>
             public const char WeekOfYearPadded = '\uE00B';
+
+            /// <summary>Month abbreviated, format context (ICU "MMM"), from CLDR.</summary>
+            public const char MonthAbbreviated = '\uE00C';
+
+            /// <summary>Month wide, format context (ICU "MMMM"), from CLDR.</summary>
+            public const char MonthWide = '\uE00D';
+
+            /// <summary>Month abbreviated, stand-alone context (ICU "LLL"), from CLDR.</summary>
+            public const char StandaloneMonthAbbreviated = '\uE00E';
+
+            /// <summary>Month wide, stand-alone context (ICU "LLLL"), from CLDR.</summary>
+            public const char StandaloneMonthWide = '\uE00F';
         }
 
         /// <summary>

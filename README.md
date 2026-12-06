@@ -227,10 +227,16 @@ formatter.FormatMessage("{n, number, ::currency/USD}", new { n = 99.99 }); // "$
 formatter.FormatMessage("{n, number, ::currency/EUR}", new { n = 50 });    // "€50.00"
 
 // Currency display options
-formatter.FormatMessage("{n, number, ::currency/USD unit-width-iso-code}", new { n = 100 }); // "USD 100"
-formatter.FormatMessage("{n, number, ::currency/USD unit-width-full-name}", new { n = 100 }); // "100 US dollars"
+formatter.FormatMessage("{n, number, ::currency/USD unit-width-iso-code}", new { n = 100 }); // "USD 100.00"
+formatter.FormatMessage("{n, number, ::currency/USD unit-width-full-name}", new { n = 100 }); // "100.00 US dollars"
 formatter.FormatMessage("{n, number, ::currency/USD currency-narrow-symbol}", new { n = 100 }); // Narrow symbol variant
+
+// Precision
+formatter.FormatMessage("{n, number, ::currency/USD .##}", new { n = 2.25 });              // "$2.25"
+formatter.FormatMessage("{n, number, ::currency/USD precision-integer}", new { n = 3.7 }); // "$4"
 ```
+
+With `unit-width-full-name`, the name is placed with the locale's CLDR unit pattern, and its plural form follows the number as displayed: `1.00 US dollars`, but `1 US dollar` with `precision-integer`.
 
 #### Units
 

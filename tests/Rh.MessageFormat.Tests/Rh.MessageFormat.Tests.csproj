@@ -19,6 +19,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Rh.MessageFormat\Rh.MessageFormat.csproj" />
     <ProjectReference Include="..\..\src\Rh.MessageFormat.CldrData.Spellout\Rh.MessageFormat.CldrData.Spellout.csproj" />
+    <!-- Optional data packages: referenced but never touched from code, as an application would,
+         so the tests cover their registration through the real CldrDataProvider -->
+    <ProjectReference Include="..\..\src\Rh.MessageFormat.CldrData.Units\Rh.MessageFormat.CldrData.Units.csproj" />
+    <ProjectReference Include="..\..\src\Rh.MessageFormat.CldrData.Lists\Rh.MessageFormat.CldrData.Lists.csproj" />
+    <ProjectReference Include="..\..\src\Rh.MessageFormat.CldrData.RelativeTime\Rh.MessageFormat.CldrData.RelativeTime.csproj" />
+    <ProjectReference Include="..\..\src\Rh.MessageFormat.CldrData.DateRange\Rh.MessageFormat.CldrData.DateRange.csproj" />
   </ItemGroup>
 
 </Project>

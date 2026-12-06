@@ -96,6 +96,14 @@ public partial class LocaleDataCollector
         if (a.RelativeTimeData.Count != b.RelativeTimeData.Count)
             return false;
 
+        // Compare currency formatting patterns (regional variants such as de-CH differ from their base)
+        if (a.CurrencyPattern != b.CurrencyPattern || !DictionariesEqual(a.CurrencyUnitPatterns, b.CurrencyUnitPatterns))
+            return false;
+
+        // Compare month names
+        if (!MonthsEqual(a.Months, b.Months))
+            return false;
+
         return true;
     }
 
@@ -111,6 +119,17 @@ public partial class LocaleDataCollector
         }
 
         return true;
+    }
+
+    private static bool MonthsEqual(LocaleMonthData? a, LocaleMonthData? b)
+    {
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+
+        static bool Same(string[]? x, string[]? y) => x == null ? y == null : y != null && x.SequenceEqual(y);
+
+        return Same(a.FormatAbbreviated, b.FormatAbbreviated) && Same(a.FormatWide, b.FormatWide) &&
+               Same(a.StandAloneAbbreviated, b.StandAloneAbbreviated) && Same(a.StandAloneWide, b.StandAloneWide);
     }
 
     private static bool DatePatternsEqual(LocaleDatePatternData? a, LocaleDatePatternData? b)

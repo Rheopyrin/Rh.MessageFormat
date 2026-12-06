@@ -1,0 +1,17 @@
+{
+  "main": {
+    "en": {
+      "identity": {
+        "language": "en"
+      },
+      "numbers": {
+        "defaultNumberingSystem": "latn",
+        "currencyFormats-numberSystem-latn": {
+          "standard": "¤#,##0.00",
+          "unitPattern-count-one": "{0} {1}",
+          "unitPattern-count-other": "{0} {1}"
+        }
+      }
+    }
+  }
+}

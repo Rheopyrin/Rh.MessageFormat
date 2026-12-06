@@ -81,4 +81,17 @@ public interface ICldrDataProvider
     /// <param name="digits">The 10 digits if found (index 0-9).</param>
     /// <returns>True if found, false otherwise.</returns>
     bool TryGetNumberSystemDigits(string numberingSystem, out string digits);
+
+    /// <summary>
+    /// Tries to get the number of fraction digits a currency uses by default
+    /// (CLDR supplemental currency data, e.g. 2 for USD, 0 for JPY, 3 for KWD).
+    /// </summary>
+    /// <param name="currencyCode">The ISO 4217 currency code.</param>
+    /// <param name="digits">The fraction digits if found.</param>
+    /// <returns>True if found, false otherwise.</returns>
+    bool TryGetCurrencyFractionDigits(string currencyCode, out int digits)
+    {
+        digits = 0;
+        return false;
+    }
 }

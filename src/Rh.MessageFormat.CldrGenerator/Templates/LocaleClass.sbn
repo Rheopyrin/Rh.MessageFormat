@@ -69,6 +69,22 @@ internal sealed class {{ ClassName }} : ICldrLocaleData
         return false;
     }
 {{~ end ~}}
+{{~ if HasCurrencyUnitPatterns ~}}
+
+    private static readonly Dictionary<string, string> _currencyUnitPatterns = new(StringComparer.Ordinal)
+    {
+{{ CurrencyUnitPatternsCode }}
+    };
+
+    public bool TryGetCurrencyUnitPattern(string category, out string pattern)
+    {
+        return _currencyUnitPatterns.TryGetValue(category, out pattern!);
+    }
+{{~ end ~}}
+{{~ if HasCurrencyPattern ~}}
+
+    public string? CurrencyPattern => "{{ CurrencyPattern }}";
+{{~ end ~}}
 {{~ if HasUnits ~}}
 
     private static readonly Lazy<Dictionary<string, UnitData>> _unitDict =
@@ -122,6 +138,12 @@ internal sealed class {{ ClassName }} : ICldrLocaleData
 {{~ if HasQuarters ~}}
 
     public QuarterData Quarters => {{ QuartersCode }};
+{{~ end ~}}
+{{~ if HasMonths ~}}
+
+    private static readonly MonthData _months = {{ MonthsCode }};
+
+    public MonthData Months => _months;
 {{~ end ~}}
 {{~ if HasWeekInfo ~}}
 

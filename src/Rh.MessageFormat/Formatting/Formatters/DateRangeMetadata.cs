@@ -1,5 +1,7 @@
 using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
+using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Ast;
 using Rh.MessageFormat.Ast.Elements;
 using Rh.MessageFormat.Formatting.Skeletons;
@@ -27,6 +29,11 @@ internal static class DateRangeMetadata
         DateRange.EnDashNoSpace,
         DateRange.HyphenNoSpace
     };
+
+    private static readonly string MonthAbbreviatedMarker = $"'{Constants.DateTime.SkeletonMarkers.MonthAbbreviated}'";
+    private static readonly string MonthWideMarker = $"'{Constants.DateTime.SkeletonMarkers.MonthWide}'";
+    private static readonly string StandaloneMonthAbbreviatedMarker = $"'{Constants.DateTime.SkeletonMarkers.StandaloneMonthAbbreviated}'";
+    private static readonly string StandaloneMonthWideMarker = $"'{Constants.DateTime.SkeletonMarkers.StandaloneMonthWide}'";
 
     /// <summary>
     /// Cached single-character strings for ConvertToken to avoid char.ToString() allocations.
@@ -134,41 +141,54 @@ internal static class DateRangeMetadata
         var locale = ctx.Locale;
 
         // Try exact locale
-        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null)
+        if (TryGetIntervalPatternForLocale(provider, locale, skeletonOrStyle!, greatestDiff, out pattern))
         {
-            if (localeData.TryGetIntervalPattern(skeletonOrStyle, greatestDiff, out pattern))
-            {
-                return true;
-            }
+            return true;
         }
 
         // Try base locale
         var baseLocale = LocaleHelper.GetBaseLocale(locale);
-        if (baseLocale != null)
+        if (baseLocale != null && TryGetIntervalPatternForLocale(provider, baseLocale, skeletonOrStyle!, greatestDiff, out pattern))
         {
-            if (provider.TryGetLocaleData(baseLocale, out localeData) && localeData != null)
-            {
-                if (localeData.TryGetIntervalPattern(skeletonOrStyle, greatestDiff, out pattern))
-                {
-                    return true;
-                }
-            }
+            return true;
         }
 
         // Try fallback locale
         var fallbackLocale = ctx.FallbackLocale;
         if (!string.IsNullOrEmpty(fallbackLocale) &&
-            !string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase) &&
+            TryGetIntervalPatternForLocale(provider, fallbackLocale!, skeletonOrStyle!, greatestDiff, out pattern))
         {
-            if (provider.TryGetLocaleData(fallbackLocale, out localeData) && localeData != null)
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Looks an interval pattern up for a single locale: first in the locale data itself, then in the
+    /// optional Rh.MessageFormat.CldrData.DateRange package registered with the provider.
+    /// </summary>
+    private static bool TryGetIntervalPatternForLocale(ICldrDataProvider provider, string locale, string skeleton, char greatestDiff, out string pattern)
+    {
+        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null &&
+            localeData.TryGetIntervalPattern(skeleton, greatestDiff, out pattern))
+        {
+            return true;
+        }
+
+        if (provider.TryGetDateRangeData(locale, out var intervalData) && intervalData.HasValue)
+        {
+            var skeletons = intervalData.Value.Skeletons;
+            if (skeletons != null &&
+                skeletons.TryGetValue(skeleton, out var patterns) &&
+                patterns.TryGetPattern(greatestDiff, out pattern))
             {
-                if (localeData.TryGetIntervalPattern(skeletonOrStyle, greatestDiff, out pattern))
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
+        pattern = string.Empty;
         return false;
     }
 
@@ -179,9 +199,17 @@ internal static class DateRangeMetadata
     /// </summary>
     private static string FormatWithPattern(ref FormatterContext ctx, SysDateTime start, SysDateTime end, string pattern)
     {
-        // CLDR interval patterns are in the format "MMM d – d, y" where the repeated
-        // field indicates where to split between start and end.
-        // For simplicity, we'll look for common separators like " – ", " - ", " to "
+        // CLDR interval patterns are in the format "MMM d – d, y": as in ICU, the start date's part
+        // ends right before the first field that repeats, whatever the separator ("–", "—", " - ", ...)
+        var splitIndex = FindFirstRepeatedField(pattern);
+        if (splitIndex > 0)
+        {
+            return string.Concat(
+                FormatDatePart(ref ctx, start, pattern.AsSpan(0, splitIndex)),
+                FormatDatePart(ref ctx, end, pattern.AsSpan(splitIndex)));
+        }
+
+        // Otherwise look for common separators like " – ", " - ", " to "
         var separatorIndex = FindIntervalSeparator(pattern, out var separatorLength);
         if (separatorIndex < 0)
         {
@@ -201,6 +229,50 @@ internal static class DateRangeMetadata
 
         // Use string.Concat with spans to minimize allocations
         return string.Concat(startFormatted, separatorPart, endFormatted);
+    }
+
+    /// <summary>
+    /// Finds where the end date's part of an interval pattern starts: the first pattern field
+    /// (run of the same letter outside quotes) whose field already appeared, e.g. 7 in "d MMM – d MMM y".
+    /// Returns -1 when no field repeats.
+    /// </summary>
+    private static int FindFirstRepeatedField(string pattern)
+    {
+        Span<bool> seen = stackalloc bool[128];
+        var i = 0;
+        while (i < pattern.Length)
+        {
+            var c = pattern[i];
+
+            // Skip quoted literals
+            if (c == '\'')
+            {
+                var close = pattern.IndexOf('\'', i + 1);
+                i = close < 0 ? pattern.Length : close + 1;
+                continue;
+            }
+
+            if (c < 128 && char.IsLetter(c))
+            {
+                // Stand-alone month (L) is the same field as month (M)
+                var field = c == 'L' ? 'M' : c;
+                if (seen[field])
+                {
+                    return i;
+                }
+
+                seen[field] = true;
+                while (i < pattern.Length && pattern[i] == c)
+                {
+                    i++;
+                }
+                continue;
+            }
+
+            i++;
+        }
+
+        return -1;
     }
 
     /// <summary>
@@ -231,7 +303,9 @@ internal static class DateRangeMetadata
     private static string FormatDatePart(ref FormatterContext ctx, SysDateTime date, ReadOnlySpan<char> partPattern)
     {
         // Convert ICU pattern tokens to .NET format
-        var netFormat = ConvertToNetFormat(partPattern);
+        // CLDR month names are Gregorian: other calendars keep the culture's own month names
+        var cldrMonthNames = ctx.Culture.DateTimeFormat.Calendar is GregorianCalendar;
+        var netFormat = ConvertToNetFormat(partPattern, cldrMonthNames);
         var formatted = date.ToString(netFormat, ctx.Culture);
         return SkeletonPostProcessor.Process(formatted, date, ref ctx);
     }
@@ -240,7 +314,7 @@ internal static class DateRangeMetadata
     /// Converts ICU pattern tokens to .NET format strings.
     /// Uses stackalloc for small patterns to avoid heap allocation.
     /// </summary>
-    private static string ConvertToNetFormat(ReadOnlySpan<char> icuPattern)
+    private static string ConvertToNetFormat(ReadOnlySpan<char> icuPattern, bool cldrMonthNames)
     {
         if (icuPattern.IsEmpty)
             return string.Empty;
@@ -259,10 +333,17 @@ internal static class DateRangeMetadata
             while (i + count < icuPattern.Length && icuPattern[i + count] == c)
                 count++;
 
-            var converted = ConvertToken(c, count);
+            var converted = ConvertToken(c, count, cldrMonthNames);
             converted.AsSpan().CopyTo(buffer.Slice(writePos));
             writePos += converted.Length;
             i += count;
+        }
+
+        // A single-character .NET format string is a standard format ("d" = short date),
+        // so mark a lone custom specifier with '%' (e.g. "%d" = day of month)
+        if (writePos == 1)
+        {
+            return string.Concat("%", new string(buffer.Slice(0, 1)));
         }
 
         return new string(buffer.Slice(0, writePos));
@@ -273,12 +354,19 @@ internal static class DateRangeMetadata
     /// Uses cached strings for single characters.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string ConvertToken(char c, int count)
+    private static string ConvertToken(char c, int count, bool cldrMonthNames)
     {
+        if (!cldrMonthNames && (c == 'M' || c == 'L'))
+        {
+            return count switch { 1 => "M", 2 => "MM", 3 => "MMM", 4 => "MMMM", _ => "MMMMM" };
+        }
+
         return c switch
         {
             'y' => count == 2 ? "yy" : "yyyy",
-            'M' => count switch { 1 => "M", 2 => "MM", 3 => "MMM", 4 => "MMMM", _ => "MMMMM" },
+            // Month names come from CLDR through post-processing markers (quoted as .NET literals)
+            'M' => count switch { 1 => "M", 2 => "MM", 3 => MonthAbbreviatedMarker, 4 => MonthWideMarker, _ => "MMMMM" },
+            'L' => count switch { 1 => "M", 2 => "MM", 3 => StandaloneMonthAbbreviatedMarker, 4 => StandaloneMonthWideMarker, _ => "MMMMM" },
             'd' => count == 1 ? "d" : "dd",
             'E' => count <= 3 ? "ddd" : "dddd",
             'H' => count == 1 ? "H" : "HH",
@@ -346,6 +434,13 @@ internal static class DateRangeMetadata
             {
                 return intervalData.FallbackPattern;
             }
+        }
+
+        // Optional Rh.MessageFormat.CldrData.DateRange package
+        if (provider.TryGetDateRangeData(locale, out var packageData) && packageData.HasValue &&
+            !string.IsNullOrEmpty(packageData.Value.FallbackPattern))
+        {
+            return packageData.Value.FallbackPattern;
         }
 
         return DateRange.DefaultFallbackPattern;

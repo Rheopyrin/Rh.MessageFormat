@@ -42,7 +42,7 @@ internal static class SkeletonPostProcessor
         // Check for any private use area characters (U+E000 - U+E00F range we use)
         foreach (var c in formatted)
         {
-            if (c >= '\uE001' && c <= '\uE00B')
+            if (c >= '\uE001' && c <= '\uE00F')
             {
                 return true;
             }
@@ -135,6 +135,19 @@ internal static class SkeletonPostProcessor
                 WeekMetadata.GetWeekOfYearPadded(ref ctx, dateTime));
         }
 
+        // Month name markers
+        result = ReplaceMonthMarker(result, SkeletonMarkers.MonthAbbreviated, dateTime, ref ctx, wide: false, standAlone: false);
+        result = ReplaceMonthMarker(result, SkeletonMarkers.MonthWide, dateTime, ref ctx, wide: true, standAlone: false);
+        result = ReplaceMonthMarker(result, SkeletonMarkers.StandaloneMonthAbbreviated, dateTime, ref ctx, wide: false, standAlone: true);
+        result = ReplaceMonthMarker(result, SkeletonMarkers.StandaloneMonthWide, dateTime, ref ctx, wide: true, standAlone: true);
+
         return result;
+    }
+
+    private static string ReplaceMonthMarker(string formatted, char marker, DateTime dateTime, ref FormatterContext ctx, bool wide, bool standAlone)
+    {
+        return formatted.Contains(marker)
+            ? formatted.Replace(marker.ToString(), MonthMetadata.GetName(ref ctx, dateTime, wide, standAlone))
+            : formatted;
     }
 }

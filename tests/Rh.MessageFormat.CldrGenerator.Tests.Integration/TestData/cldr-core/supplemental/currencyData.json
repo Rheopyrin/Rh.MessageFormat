@@ -1,0 +1,20 @@
+{
+  "supplemental": {
+    "currencyData": {
+      "fractions": {
+        "DEFAULT": {
+          "_rounding": "0",
+          "_digits": "2"
+        },
+        "JPY": {
+          "_rounding": "0",
+          "_digits": "0"
+        },
+        "KWD": {
+          "_rounding": "0",
+          "_digits": "3"
+        }
+      }
+    }
+  }
+}

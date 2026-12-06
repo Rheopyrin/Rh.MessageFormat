@@ -81,6 +81,42 @@ public sealed class GeneratedCodeValidator
     }
 
     /// <summary>
+    /// Tests TryGetCurrencyUnitPattern for a plural category.
+    /// </summary>
+    public string? TestGetCurrencyUnitPattern(string locale, string category)
+    {
+        var instance = GetLocaleDataInstance(locale);
+        if (instance == null)
+            return null;
+
+        return instance.TryGetCurrencyUnitPattern(category, out var pattern) ? pattern : null;
+    }
+
+    /// <summary>
+    /// Gets the CLDR "standard" currency pattern of a locale.
+    /// </summary>
+    public string? TestGetCurrencyPattern(string locale) => GetLocaleDataInstance(locale)?.CurrencyPattern;
+
+    /// <summary>
+    /// Gets the CLDR Gregorian month names of a locale.
+    /// </summary>
+    public MonthData TestGetMonths(string locale) => GetLocaleDataInstance(locale)?.Months ?? default;
+
+    /// <summary>
+    /// Calls the generated CurrencyFractions.TryGetDigits for a currency code.
+    /// </summary>
+    public int? TestGetCurrencyFractionDigits(string currencyCode)
+    {
+        var method = _assembly.GetType("Rh.MessageFormat.CldrData.Generated.CurrencyFractions")
+            ?.GetMethod("TryGetDigits", BindingFlags.Public | BindingFlags.Static);
+        if (method == null)
+            return null;
+
+        var args = new object?[] { currencyCode, null };
+        return (bool)method.Invoke(null, args)! ? (int)args[1]! : null;
+    }
+
+    /// <summary>
     /// Tests TryGetCurrency for a specific currency code.
     /// </summary>
     public CurrencyData? TestGetCurrency(string locale, string currencyCode)

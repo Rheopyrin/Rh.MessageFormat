@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Abstractions.Models;
 using Rh.MessageFormat.Ast;
 using Rh.MessageFormat.Ast.Elements;
@@ -136,55 +137,58 @@ internal static class RelativeTimeMetadata
         var fallbackLocale = ctx.FallbackLocale;
 
         // Try exact locale
-        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null)
+        if (TryGetRelativeTimeForLocale(provider, locale, field, style, out data))
         {
-            if (localeData.TryGetRelativeTime(field, style, out data))
-            {
-                return true;
-            }
-
-            // Try fallback to "long" style
-            if (style != Styles.Long && localeData.TryGetRelativeTime(field, Styles.Long, out data))
-            {
-                return true;
-            }
+            return true;
         }
 
         // Try base locale using shared helper
         var baseLocale = LocaleHelper.GetBaseLocale(locale);
-        if (baseLocale != null)
+        if (baseLocale != null && TryGetRelativeTimeForLocale(provider, baseLocale, field, style, out data))
         {
-            if (provider.TryGetLocaleData(baseLocale, out localeData) && localeData != null)
-            {
-                if (localeData.TryGetRelativeTime(field, style, out data))
-                {
-                    return true;
-                }
-
-                // Try fallback to "long" style
-                if (style != Styles.Long && localeData.TryGetRelativeTime(field, Styles.Long, out data))
-                {
-                    return true;
-                }
-            }
+            return true;
         }
 
         // Try fallback locale
-        if (!string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase))
+        if (fallbackLocale != null &&
+            !string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase) &&
+            TryGetRelativeTimeForLocale(provider, fallbackLocale, field, style, out data))
         {
-            if (fallbackLocale != null && provider.TryGetLocaleData(fallbackLocale, out localeData) && localeData != null)
-            {
-                if (localeData.TryGetRelativeTime(field, style, out data))
-                {
-                    return true;
-                }
+            return true;
+        }
 
-                // Try fallback to "long" style
-                if (style != Styles.Long && localeData.TryGetRelativeTime(field, Styles.Long, out data))
-                {
-                    return true;
-                }
-            }
+        data = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Looks relative time data up for a single locale, for the requested style and then the "long" style.
+    /// Checks the locale data itself, then the optional Rh.MessageFormat.CldrData.RelativeTime package
+    /// registered with the provider.
+    /// </summary>
+    private static bool TryGetRelativeTimeForLocale(ICldrDataProvider provider, string locale, string field, string style, out RelativeTimeData data)
+    {
+        if (TryGetRelativeTimeForLocaleAndStyle(provider, locale, field, style, out data))
+        {
+            return true;
+        }
+
+        // Try fallback to "long" style
+        return style != Styles.Long && TryGetRelativeTimeForLocaleAndStyle(provider, locale, field, Styles.Long, out data);
+    }
+
+    private static bool TryGetRelativeTimeForLocaleAndStyle(ICldrDataProvider provider, string locale, string field, string style, out RelativeTimeData data)
+    {
+        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null &&
+            localeData.TryGetRelativeTime(field, style, out data))
+        {
+            return true;
+        }
+
+        if (provider.TryGetRelativeTimeData(locale, field, style, out var relativeTimeData) && relativeTimeData.HasValue)
+        {
+            data = relativeTimeData.Value;
+            return true;
         }
 
         data = default;

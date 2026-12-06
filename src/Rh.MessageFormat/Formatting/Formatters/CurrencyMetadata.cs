@@ -40,21 +40,83 @@ internal static class CurrencyMetadata
     /// </summary>
     public static string GetDisplayName(ref FormatterContext ctx, string currencyCode, double value)
     {
+        return GetDisplayName(ref ctx, currencyCode, PluralHelper.GetPluralCategory(ref ctx, value));
+    }
+
+    /// <summary>
+    /// Gets the currency display name for a locale and currency code for the given plural category.
+    /// </summary>
+    public static string GetDisplayName(ref FormatterContext ctx, string currencyCode, string category)
+    {
         if (TryGetCurrency(ref ctx, currencyCode, out var data))
         {
-            // Get the plural category using locale's plural rules
-            var category = PluralHelper.GetPluralCategory(ref ctx, value);
-
             return category switch
             {
                 Plurals.One when !string.IsNullOrEmpty(data.DisplayNameOne) => data.DisplayNameOne,
-                Plurals.Few when !string.IsNullOrEmpty(data.DisplayNameFew) => data.DisplayNameFew,
-                Plurals.Many when !string.IsNullOrEmpty(data.DisplayNameMany) => data.DisplayNameMany,
+                Plurals.Few when !string.IsNullOrEmpty(data.DisplayNameFew) => data.DisplayNameFew!,
+                Plurals.Many when !string.IsNullOrEmpty(data.DisplayNameMany) => data.DisplayNameMany!,
                 Plurals.Other when !string.IsNullOrEmpty(data.DisplayNameOther) => data.DisplayNameOther,
                 _ => !string.IsNullOrEmpty(data.DisplayNameOther) ? data.DisplayNameOther : data.DisplayName
             };
         }
         return currencyCode; // Fallback to code
+    }
+
+    /// <summary>
+    /// Gets the CLDR currency unit pattern (<c>unitPattern-count-{category}</c>) that combines
+    /// the formatted number ({0}) with the long currency name ({1}), e.g. "{0} {1}".
+    /// Falls back to the "other" pattern, then to "{0} {1}".
+    /// </summary>
+    public static string GetUnitPattern(ref FormatterContext ctx, string category)
+    {
+        if (TryGetUnitPattern(ref ctx, category, out var pattern))
+        {
+            return pattern;
+        }
+
+        if (category != Plurals.Other && TryGetUnitPattern(ref ctx, Plurals.Other, out pattern))
+        {
+            return pattern;
+        }
+
+        return DefaultUnitPattern;
+    }
+
+    private const string DefaultUnitPattern = "{0} {1}";
+
+    private static bool TryGetUnitPattern(ref FormatterContext ctx, string category, out string pattern)
+    {
+        var provider = ctx.CldrDataProvider;
+        var locale = ctx.Locale;
+        var fallbackLocale = ctx.FallbackLocale;
+
+        // Try exact locale
+        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null &&
+            localeData.TryGetCurrencyUnitPattern(category, out pattern))
+        {
+            return true;
+        }
+
+        // Try base locale
+        var baseLocale = LocaleHelper.GetBaseLocale(locale);
+        if (baseLocale != null &&
+            provider.TryGetLocaleData(baseLocale, out localeData) && localeData != null &&
+            localeData.TryGetCurrencyUnitPattern(category, out pattern))
+        {
+            return true;
+        }
+
+        // Try fallback locale
+        if (fallbackLocale != null &&
+            !string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase) &&
+            provider.TryGetLocaleData(fallbackLocale, out localeData) && localeData != null &&
+            localeData.TryGetCurrencyUnitPattern(category, out pattern))
+        {
+            return true;
+        }
+
+        pattern = string.Empty;
+        return false;
     }
 
     /// <summary>

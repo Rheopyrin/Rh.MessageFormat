@@ -79,6 +79,10 @@ public class LocaleTemplateData
     public string OrdinalSuffixesCode { get; init; } = "";
     public bool HasCurrencies { get; init; }
     public string CurrencyArrayCode { get; init; } = "";
+    public bool HasCurrencyUnitPatterns { get; init; }
+    public string CurrencyUnitPatternsCode { get; init; } = "";
+    public bool HasCurrencyPattern { get; init; }
+    public string CurrencyPattern { get; init; } = "";
     public bool HasUnits { get; init; }
     public string UnitDictCode { get; init; } = "";
     public bool HasDatePatterns { get; init; }
@@ -89,6 +93,8 @@ public class LocaleTemplateData
     public string RelativeTimeDictCode { get; init; } = "";
     public bool HasQuarters { get; init; }
     public string QuartersCode { get; init; } = "";
+    public bool HasMonths { get; init; }
+    public string MonthsCode { get; init; } = "";
     public bool HasWeekInfo { get; init; }
     public string WeekInfoCode { get; init; } = "";
     public bool HasIntervalFormats { get; init; }

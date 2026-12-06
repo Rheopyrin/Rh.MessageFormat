@@ -20,6 +20,7 @@ namespace Rh.MessageFormat.Formatting.Skeletons;
 /// - .00 - Exactly 2 fraction digits
 /// - .## - At most 2 fraction digits
 /// - .0# - 1 to 2 fraction digits
+/// - precision-integer, . - No fraction digits (round to integer)
 /// - @@@ - Exactly 3 significant digits
 /// - sign-always, +! - Always show sign
 /// - sign-never, +_ - Never show sign
@@ -287,6 +288,12 @@ internal static class NumberSkeletonParser
             return;
         }
 
+        if (token.SequenceEqual(PrecisionInteger.AsSpan()))
+        {
+            SetIntegerPrecision(options);
+            return;
+        }
+
         if (token.SequenceEqual(UnitWidthShort.AsSpan()))
         {
             options.UnitDisplay = UnitDisplay.Short;
@@ -347,7 +354,12 @@ internal static class NumberSkeletonParser
     private static void ParseFractionPrecision(ReadOnlySpan<char> token, NumberFormatOptions options)
     {
         // Patterns: .00, .##, .0#, .00#, .00*, etc.
-        if (token.Length < 2) return;
+        // A lone "." is the concise form of precision-integer
+        if (token.Length == 1)
+        {
+            SetIntegerPrecision(options);
+            return;
+        }
 
         var minFraction = 0;
         var maxFraction = 0;
@@ -382,6 +394,15 @@ internal static class NumberSkeletonParser
             options.MinimumFractionDigits = minFraction;
             options.MaximumFractionDigits = maxFraction;
         }
+    }
+
+    /// <summary>
+    /// precision-integer: round to the nearest integer, no fraction digits.
+    /// </summary>
+    private static void SetIntegerPrecision(NumberFormatOptions options)
+    {
+        options.MinimumFractionDigits = 0;
+        options.MaximumFractionDigits = 0;
     }
 
     private static void ParseSignificantDigitsPrecision(ReadOnlySpan<char> token, NumberFormatOptions options)

@@ -26,10 +26,19 @@ public partial class LocaleDataCollector
             {
                 foreach (var localeProperty in main.EnumerateObject())
                 {
-                    if (localeProperty.Value.TryGetProperty("dates", out var dates) &&
-                        dates.TryGetProperty("calendars", out var calendars) &&
-                        calendars.TryGetProperty("gregorian", out var gregorian) &&
-                        gregorian.TryGetProperty("quarters", out var quarters))
+                    if (!localeProperty.Value.TryGetProperty("dates", out var dates) ||
+                        !dates.TryGetProperty("calendars", out var calendars) ||
+                        !calendars.TryGetProperty("gregorian", out var gregorian))
+                    {
+                        continue;
+                    }
+
+                    if (gregorian.TryGetProperty("months", out var months))
+                    {
+                        localeData.Months = ExtractMonths(months);
+                    }
+
+                    if (gregorian.TryGetProperty("quarters", out var quarters))
                     {
                         localeData.Quarters = new LocaleQuarterData();
 
@@ -42,6 +51,40 @@ public partial class LocaleDataCollector
                 }
             }
         }
+    }
+
+    private static LocaleMonthData? ExtractMonths(JsonElement months)
+    {
+        string[]? Extract(string context, string width)
+        {
+            if (!months.TryGetProperty(context, out var contextElement) ||
+                !contextElement.TryGetProperty(width, out var widthElement))
+            {
+                return null;
+            }
+
+            var result = new string[12];
+            for (var i = 1; i <= 12; i++)
+            {
+                if (!widthElement.TryGetProperty(i.ToString(), out var name) || string.IsNullOrEmpty(name.GetString()))
+                    return null;
+                result[i - 1] = name.GetString()!;
+            }
+            return result;
+        }
+
+        var data = new LocaleMonthData
+        {
+            FormatAbbreviated = Extract("format", "abbreviated"),
+            FormatWide = Extract("format", "wide"),
+            StandAloneAbbreviated = Extract("stand-alone", "abbreviated"),
+            StandAloneWide = Extract("stand-alone", "wide")
+        };
+
+        return data.FormatAbbreviated != null || data.FormatWide != null ||
+               data.StandAloneAbbreviated != null || data.StandAloneWide != null
+            ? data
+            : null;
     }
 
     private static LocaleQuarterFormats? ExtractQuarterFormats(JsonElement element)

@@ -72,6 +72,45 @@ public class CurrencyDataGenerationTests : IDisposable
         Assert.Null(currency);
     }
 
+    [Theory]
+    [InlineData("en", "one", "{0} {1}")]
+    [InlineData("en", "other", "{0} {1}")]
+    [InlineData("de", "other", "{0} {1}")]
+    public void TryGetCurrencyUnitPattern_ReturnsCldrUnitPattern(string locale, string category, string expected)
+    {
+        Assert.NotNull(_validator);
+        Assert.Equal(expected, _validator.TestGetCurrencyUnitPattern(locale, category));
+    }
+
+    [Theory]
+    [InlineData("de", "one")]
+    [InlineData("ar", "other")]
+    public void TryGetCurrencyUnitPattern_ReturnsFalse_WhenNotInCldr(string locale, string category)
+    {
+        Assert.NotNull(_validator);
+        Assert.Null(_validator.TestGetCurrencyUnitPattern(locale, category));
+    }
+
+    [Theory]
+    [InlineData("en", "¤#,##0.00")]
+    [InlineData("de", "#,##0.00\u00A0¤")]
+    public void CurrencyPattern_ReturnsCldrStandardPattern(string locale, string expected)
+    {
+        Assert.NotNull(_validator);
+        Assert.Equal(expected, _validator.TestGetCurrencyPattern(locale));
+    }
+
+    [Theory]
+    [InlineData("USD", 2)]
+    [InlineData("JPY", 0)]
+    [InlineData("KWD", 3)]
+    [InlineData("XYZ", 2)]
+    public void CurrencyFractions_ReturnsCldrDigitsWithDefaultFallback(string currencyCode, int expected)
+    {
+        Assert.NotNull(_validator);
+        Assert.Equal(expected, _validator.TestGetCurrencyFractionDigits(currencyCode));
+    }
+
     [Fact]
     public void English_USD_HasCorrectData()
     {

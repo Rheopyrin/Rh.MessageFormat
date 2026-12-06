@@ -45,6 +45,26 @@ public interface ICldrLocaleData
     bool TryGetCurrency(string code, out CurrencyData data);
 
     /// <summary>
+    /// Gets the locale's standard CLDR currency format pattern, e.g. "¤#,##0.00" (en) or
+    /// "#,##0.00\u00A0¤" (ru). ¤ marks the currency symbol. Null when not available.
+    /// </summary>
+    string? CurrencyPattern => null;
+
+    /// <summary>
+    /// Tries to get the CLDR currency unit pattern (<c>unitPattern-count-{category}</c>) used to
+    /// combine a formatted number with a long currency name, e.g. "{0} {1}" in English.
+    /// {0} is the formatted number and {1} is the currency display name.
+    /// </summary>
+    /// <param name="category">The plural category of the formatted number (zero, one, two, few, many, other).</param>
+    /// <param name="pattern">The pattern if found.</param>
+    /// <returns>True if a pattern was found, false otherwise.</returns>
+    bool TryGetCurrencyUnitPattern(string category, out string pattern)
+    {
+        pattern = string.Empty;
+        return false;
+    }
+
+    /// <summary>
     /// Tries to get unit data for the specified unit identifier.
     /// Moved to optional Rh.MessageFormat.CldrData.Units package.
     /// </summary>
@@ -67,6 +87,12 @@ public interface ICldrLocaleData
     /// Returns empty data by default for backward compatibility.
     /// </summary>
     QuarterData Quarters => default;
+
+    /// <summary>
+    /// Gets the CLDR month names (Gregorian calendar) for this locale.
+    /// Returns empty data by default for backward compatibility.
+    /// </summary>
+    MonthData Months => default;
 
     /// <summary>
     /// Gets the week configuration for this locale/region.

@@ -146,4 +146,22 @@ public class DatePatternGenerationTests : IDisposable
         _directoryManager.Dispose();
         _fixture.ResetLocaleFilter();
     }
+
+    [Fact]
+    public void Months_ReturnsCldrGregorianMonthNames()
+    {
+        Assert.NotNull(_validator);
+        var months = _validator.TestGetMonths("en");
+
+        Assert.True(months.HasData);
+        Assert.Equal("Jan", months.GetMonth(1, wide: false, standAlone: false));
+        Assert.Equal("December", months.GetMonth(12, wide: true, standAlone: true));
+    }
+
+    [Fact]
+    public void Months_IsEmpty_WhenLocaleHasNoMonthData()
+    {
+        Assert.NotNull(_validator);
+        Assert.False(_validator.TestGetMonths("de").HasData);
+    }
 }

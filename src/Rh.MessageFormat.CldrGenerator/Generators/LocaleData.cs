@@ -63,6 +63,11 @@ public class LocaleData
     public LocaleQuarterData? Quarters { get; set; }
 
     /// <summary>
+    /// Month names for this locale (Gregorian calendar).
+    /// </summary>
+    public LocaleMonthData? Months { get; set; }
+
+    /// <summary>
     /// Week configuration for this locale (first day, min days).
     /// </summary>
     public LocaleWeekData? WeekInfo { get; set; }
@@ -76,6 +81,18 @@ public class LocaleData
     /// Default numbering system for this locale (e.g., "latn", "beng", "arab").
     /// </summary>
     public string? DefaultNumberingSystem { get; set; }
+
+    /// <summary>
+    /// Currency unit patterns used for long currency names (CLDR <c>unitPattern-count-*</c>
+    /// of the locale's currency formats), keyed by plural category, e.g. "other" -> "{0} {1}".
+    /// </summary>
+    public Dictionary<string, string> CurrencyUnitPatterns { get; set; } = new();
+
+    /// <summary>
+    /// The locale's standard currency format pattern (CLDR <c>currencyFormats-numberSystem-*.standard</c>),
+    /// e.g. "¤#,##0.00" for en or "#,##0.00\u00A0¤" for ru.
+    /// </summary>
+    public string? CurrencyPattern { get; set; }
 }
 
 public class LocaleCurrencyData
@@ -171,6 +188,17 @@ public class LocaleQuarterData
     /// Stand-alone context patterns (used independently).
     /// </summary>
     public LocaleQuarterFormats? StandAlone { get; set; }
+}
+
+/// <summary>
+/// Month names for a locale (12 entries each, January first), or null when CLDR has none.
+/// </summary>
+public class LocaleMonthData
+{
+    public string[]? FormatAbbreviated { get; set; }
+    public string[]? FormatWide { get; set; }
+    public string[]? StandAloneAbbreviated { get; set; }
+    public string[]? StandAloneWide { get; set; }
 }
 
 /// <summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Abstractions.Models;
 using Rh.MessageFormat.Ast;
 using Rh.MessageFormat.Ast.Elements;
@@ -122,8 +123,17 @@ internal static class UnitMetadata
     /// </summary>
     public static string GetUnitString(ref FormatterContext ctx, string unitId, string width, double value)
     {
+        return GetUnitString(ref ctx, unitId, width, new PluralContext(Math.Abs(value)));
+    }
+
+    /// <summary>
+    /// Gets the unit string for a locale, unit ID, width, and the plural operands of the formatted number.
+    /// Uses the locale's plural rules to select the correct form.
+    /// </summary>
+    public static string GetUnitString(ref FormatterContext ctx, string unitId, string width, PluralContext pluralOperands)
+    {
         // Get the plural category using locale's plural rules
-        var count = PluralHelper.GetPluralCategory(ref ctx, value);
+        var count = PluralHelper.GetPluralCategory(ref ctx, pluralOperands);
 
         // Map short unit name to full CLDR unit ID
         var cldrUnitId = MapToCldrUnitId(unitId);
@@ -201,39 +211,46 @@ internal static class UnitMetadata
         var fallbackLocale = ctx.FallbackLocale;
 
         // Try exact locale
-        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null)
+        if (TryGetUnitForLocale(provider, locale, unitId, out data))
         {
-            if (localeData.TryGetUnit(unitId, out data))
-            {
-                return true;
-            }
+            return true;
         }
 
         // Try base locale
-        var dashIndex = locale.IndexOf('-');
-        if (dashIndex < 0) dashIndex = locale.IndexOf('_');
-        if (dashIndex > 0)
+        var baseLocale = LocaleHelper.GetBaseLocale(locale);
+        if (baseLocale != null && TryGetUnitForLocale(provider, baseLocale, unitId, out data))
         {
-            var baseLocale = locale.Substring(0, dashIndex);
-            if (provider.TryGetLocaleData(baseLocale, out localeData) && localeData != null)
-            {
-                if (localeData.TryGetUnit(unitId, out data))
-                {
-                    return true;
-                }
-            }
+            return true;
         }
 
         // Try fallback locale
-        if (!string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase))
+        if (fallbackLocale != null &&
+            !string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase) &&
+            TryGetUnitForLocale(provider, fallbackLocale, unitId, out data))
         {
-            if (fallbackLocale != null && provider.TryGetLocaleData(fallbackLocale, out localeData) && localeData != null)
-            {
-                if (localeData.TryGetUnit(unitId, out data))
-                {
-                    return true;
-                }
-            }
+            return true;
+        }
+
+        data = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Looks a unit up for a single locale: first in the locale data itself, then in the
+    /// optional Rh.MessageFormat.CldrData.Units package registered with the provider.
+    /// </summary>
+    private static bool TryGetUnitForLocale(ICldrDataProvider provider, string locale, string unitId, out UnitData data)
+    {
+        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null &&
+            localeData.TryGetUnit(unitId, out data))
+        {
+            return true;
+        }
+
+        if (provider.TryGetUnitData(locale, unitId, out var unitData) && unitData.HasValue)
+        {
+            data = unitData.Value;
+            return true;
         }
 
         data = default;

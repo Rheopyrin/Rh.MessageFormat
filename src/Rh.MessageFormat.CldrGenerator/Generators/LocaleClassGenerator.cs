@@ -32,6 +32,10 @@ public class LocaleClassGenerator
             OrdinalSuffixesCode = GenerateOrdinalSuffixesCode(),
             HasCurrencies = _data.Currencies.Count > 0,
             CurrencyArrayCode = GenerateCurrencyArrayCode(),
+            HasCurrencyUnitPatterns = _data.CurrencyUnitPatterns.Count > 0,
+            CurrencyUnitPatternsCode = GenerateCurrencyUnitPatternsCode(),
+            HasCurrencyPattern = !string.IsNullOrEmpty(_data.CurrencyPattern),
+            CurrencyPattern = EscapeString(_data.CurrencyPattern ?? string.Empty),
             // Units moved to optional package: Rh.MessageFormat.CldrData.Units
             HasUnits = false,
             UnitDictCode = string.Empty,
@@ -45,6 +49,8 @@ public class LocaleClassGenerator
             RelativeTimeDictCode = string.Empty,
             HasQuarters = _data.Quarters != null,
             QuartersCode = GenerateQuartersCode(),
+            HasMonths = _data.Months != null,
+            MonthsCode = GenerateMonthsCode(),
             HasWeekInfo = _data.WeekInfo != null,
             WeekInfoCode = GenerateWeekInfoCode(),
             // IntervalFormats moved to optional package: Rh.MessageFormat.CldrData.DateRange
@@ -145,6 +151,20 @@ public class LocaleClassGenerator
             var other = EscapeString(currency.DisplayNameOther ?? currency.DisplayName ?? currency.Code);
 
             sb.AppendLine($"        new CurrencyData(\"{code}\", \"{symbol}\", \"{narrow}\", \"{displayName}\", \"{one}\", {few}, {many}, \"{other}\"),");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private string GenerateCurrencyUnitPatternsCode()
+    {
+        if (_data.CurrencyUnitPatterns.Count == 0)
+            return string.Empty;
+
+        var sb = new StringBuilder();
+        foreach (var (category, pattern) in _data.CurrencyUnitPatterns.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            sb.AppendLine($"        {{ \"{EscapeString(category)}\", \"{EscapeString(pattern)}\" }},");
         }
 
         return sb.ToString().TrimEnd();
@@ -288,6 +308,19 @@ public class LocaleClassGenerator
         var standAloneCode = FormatQuarterFormats(q.StandAlone, "stand-alone");
 
         return $"new QuarterData({formatCode}, {standAloneCode})";
+    }
+
+    private string GenerateMonthsCode()
+    {
+        if (_data.Months == null)
+            return "default";
+
+        static string Array(string[]? names) => names == null
+            ? "null"
+            : "new[] { " + string.Join(", ", names.Select(n => $"\"{EscapeString(n)}\"")) + " }";
+
+        var m = _data.Months;
+        return $"new MonthData({Array(m.FormatAbbreviated)}, {Array(m.FormatWide)}, {Array(m.StandAloneAbbreviated)}, {Array(m.StandAloneWide)})";
     }
 
     private string GenerateWeekInfoCode()

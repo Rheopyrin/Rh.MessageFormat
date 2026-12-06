@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Abstractions.Models;
@@ -44,6 +46,58 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
     /// </summary>
     public static Func<string, string, UnitData?>? UnitDataProvider { get; set; }
 
+    private const string SpelloutAssemblyName = "Rh.MessageFormat.CldrData.Spellout";
+    private const string RelativeTimeAssemblyName = "Rh.MessageFormat.CldrData.RelativeTime";
+    private const string ListsAssemblyName = "Rh.MessageFormat.CldrData.Lists";
+    private const string DateRangeAssemblyName = "Rh.MessageFormat.CldrData.DateRange";
+    private const string UnitsAssemblyName = "Rh.MessageFormat.CldrData.Units";
+
+    private static int _spelloutLoadAttempted;
+    private static int _relativeTimeLoadAttempted;
+    private static int _listsLoadAttempted;
+    private static int _dateRangeLoadAttempted;
+    private static int _unitsLoadAttempted;
+
+    /// <summary>
+    /// Makes sure an optional data package has had the chance to register itself.
+    /// Optional packages register through a module initializer, which the runtime runs only once
+    /// the package's assembly is loaded. An application that only references the package, without
+    /// touching any of its types, never loads it, so the first lookup loads it here (at most once).
+    /// When the package is not deployed, the lookup keeps its default fallback behavior.
+    /// </summary>
+    private static void EnsureOptionalPackageLoaded(ref int attempted, string assemblyName)
+    {
+        // Fast path once the attempt finished: a plain read, no write to shared state
+        if (Volatile.Read(ref attempted) != 0)
+            return;
+
+        // Concurrent first callers wait until the package has registered, so none of them
+        // formats with the fallback while the load is still running
+        lock (OptionalPackageLoadLock)
+        {
+            if (attempted != 0)
+                return;
+
+            try
+            {
+                var assembly = Assembly.Load(new AssemblyName(assemblyName));
+                RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
+            }
+            catch (Exception)
+            {
+                // Package not deployed (FileNotFoundException), not loadable, dynamic loading not
+                // supported (trimmed/AOT apps, where module initializers run at startup), or its
+                // initializer failed: keep the fallback behavior
+            }
+            finally
+            {
+                Volatile.Write(ref attempted, 1);
+            }
+        }
+    }
+
+    private static readonly object OptionalPackageLoadLock = new();
+
     /// <inheritdoc />
     public ICldrLocaleData? GetLocaleData(string locale)
     {
@@ -83,6 +137,11 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
 
         // Use the registered spellout provider if available
         var provider = SpelloutDataProvider;
+        if (provider == null)
+        {
+            EnsureOptionalPackageLoaded(ref _spelloutLoadAttempted, SpelloutAssemblyName);
+            provider = SpelloutDataProvider;
+        }
         if (provider != null)
         {
             data = provider(locale);
@@ -104,6 +163,11 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
 
         // Use the registered relative time provider if available
         var provider = RelativeTimeDataProvider;
+        if (provider == null)
+        {
+            EnsureOptionalPackageLoaded(ref _relativeTimeLoadAttempted, RelativeTimeAssemblyName);
+            provider = RelativeTimeDataProvider;
+        }
         if (provider != null)
         {
             data = provider(locale, field, width ?? "long");
@@ -125,6 +189,11 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
 
         // Use the registered list provider if available
         var provider = ListDataProvider;
+        if (provider == null)
+        {
+            EnsureOptionalPackageLoaded(ref _listsLoadAttempted, ListsAssemblyName);
+            provider = ListDataProvider;
+        }
         if (provider != null)
         {
             data = provider(locale, type ?? "standard");
@@ -146,6 +215,11 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
 
         // Use the registered date range provider if available
         var provider = DateRangeDataProvider;
+        if (provider == null)
+        {
+            EnsureOptionalPackageLoaded(ref _dateRangeLoadAttempted, DateRangeAssemblyName);
+            provider = DateRangeDataProvider;
+        }
         if (provider != null)
         {
             data = provider(locale);
@@ -167,6 +241,11 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
 
         // Use the registered unit provider if available
         var provider = UnitDataProvider;
+        if (provider == null)
+        {
+            EnsureOptionalPackageLoaded(ref _unitsLoadAttempted, UnitsAssemblyName);
+            provider = UnitDataProvider;
+        }
         if (provider != null)
         {
             data = provider(locale, unitId);
@@ -201,5 +280,17 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
         }
 
         return Generated.NumberSystems.TryGetDigits(numberingSystem, out digits!);
+    }
+
+    /// <inheritdoc />
+    public bool TryGetCurrencyFractionDigits(string currencyCode, out int digits)
+    {
+        if (string.IsNullOrEmpty(currencyCode))
+        {
+            digits = 0;
+            return false;
+        }
+
+        return Generated.CurrencyFractions.TryGetDigits(currencyCode, out digits);
     }
 }

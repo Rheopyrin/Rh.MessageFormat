@@ -16,33 +16,34 @@ internal static class PluralHelper
     /// </summary>
     public static string GetPluralCategory(ref FormatterContext ctx, double value)
     {
+        return GetPluralCategory(ref ctx, new PluralContext(Math.Abs(value)));
+    }
+
+    /// <summary>
+    /// Gets the plural category for prepared plural operands using the locale's plural rules.
+    /// Use this overload when the operands must reflect the formatted number, e.g. "1.00",
+    /// whose visible fraction digits (v = 2) select a different category than the raw value 1.
+    /// </summary>
+    public static string GetPluralCategory(ref FormatterContext ctx, PluralContext context)
+    {
         var provider = ctx.CldrDataProvider;
         var locale = ctx.Locale;
 
         // Try exact locale
         if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null)
         {
-            var absValue = Math.Abs(value);
-            var context = new PluralContext(absValue);
             return localeData.GetPluralCategory(context);
         }
 
         // Try base locale
-        var dashIndex = locale.IndexOf('-');
-        if (dashIndex < 0) dashIndex = locale.IndexOf('_');
-        if (dashIndex > 0)
+        var baseLocale = LocaleHelper.GetBaseLocale(locale);
+        if (baseLocale != null && provider.TryGetLocaleData(baseLocale, out localeData) && localeData != null)
         {
-            var baseLocale = locale.Substring(0, dashIndex);
-            if (provider.TryGetLocaleData(baseLocale, out localeData) && localeData != null)
-            {
-                var absValue = Math.Abs(value);
-                var context = new PluralContext(absValue);
-                return localeData.GetPluralCategory(context);
-            }
+            return localeData.GetPluralCategory(context);
         }
 
         // Simple fallback
-        return IsOne(value) ? Plurals.One : Plurals.Other;
+        return context.V == 0 && IsOne(context.N) ? Plurals.One : Plurals.Other;
     }
 
     /// <summary>

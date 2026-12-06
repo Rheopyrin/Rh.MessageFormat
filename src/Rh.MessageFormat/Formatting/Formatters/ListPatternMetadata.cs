@@ -1,4 +1,5 @@
 using System;
+using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Abstractions.Models;
 using Rh.MessageFormat.Ast;
 using Rh.MessageFormat.Ast.Elements;
@@ -91,39 +92,46 @@ internal static class ListPatternMetadata
         var fallbackLocale = ctx.FallbackLocale;
 
         // Try exact locale
-        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null)
+        if (TryGetListPatternForLocale(provider, locale, patternType, out pattern))
         {
-            if (localeData.TryGetListPattern(patternType, out pattern))
-            {
-                return true;
-            }
+            return true;
         }
 
         // Try base locale
-        var dashIndex = locale.IndexOf(Common.DashChar);
-        if (dashIndex < 0) dashIndex = locale.IndexOf(Common.UnderscoreChar);
-        if (dashIndex > 0)
+        var baseLocale = LocaleHelper.GetBaseLocale(locale);
+        if (baseLocale != null && TryGetListPatternForLocale(provider, baseLocale, patternType, out pattern))
         {
-            var baseLocale = locale.Substring(0, dashIndex);
-            if (provider.TryGetLocaleData(baseLocale, out localeData) && localeData != null)
-            {
-                if (localeData.TryGetListPattern(patternType, out pattern))
-                {
-                    return true;
-                }
-            }
+            return true;
         }
 
         // Try fallback locale
-        if (!string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase))
+        if (fallbackLocale != null &&
+            !string.Equals(locale, fallbackLocale, StringComparison.OrdinalIgnoreCase) &&
+            TryGetListPatternForLocale(provider, fallbackLocale, patternType, out pattern))
         {
-            if (fallbackLocale != null && provider.TryGetLocaleData(fallbackLocale, out localeData) && localeData != null)
-            {
-                if (localeData.TryGetListPattern(patternType, out pattern))
-                {
-                    return true;
-                }
-            }
+            return true;
+        }
+
+        pattern = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Looks a list pattern up for a single locale: first in the locale data itself, then in the
+    /// optional Rh.MessageFormat.CldrData.Lists package registered with the provider.
+    /// </summary>
+    private static bool TryGetListPatternForLocale(ICldrDataProvider provider, string locale, string patternType, out ListPatternData pattern)
+    {
+        if (provider.TryGetLocaleData(locale, out var localeData) && localeData != null &&
+            localeData.TryGetListPattern(patternType, out pattern))
+        {
+            return true;
+        }
+
+        if (provider.TryGetListData(locale, patternType, out var listData) && listData.HasValue)
+        {
+            pattern = listData.Value;
+            return true;
         }
 
         pattern = default;

@@ -37,6 +37,7 @@ public class CldrPaths
     public string NumberSystemsJson { get; set; } = string.Empty;
     public string NumbersFolder { get; set; } = string.Empty;
     public string NumbersFile { get; set; } = string.Empty;
+    public string CurrencyDataJson { get; set; } = string.Empty;
 }
 
 public class CldrOutputFiles
