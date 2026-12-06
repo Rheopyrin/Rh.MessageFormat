@@ -71,41 +71,18 @@ public partial class LocaleDataCollector
         }
     }
 
-    private async Task<Dictionary<string, string>?> ExtractOrdinalSuffixesFromJsonAsync(string jsonPath, CancellationToken ct)
+    private static async Task<Dictionary<string, string>?> ExtractOrdinalSuffixesFromJsonAsync(string jsonPath, CancellationToken ct)
     {
-        using var doc = await ReadJsonFileAsync(jsonPath, ct);
-
-        // Navigate to rbnf.rbnf.OrdinalRules
-        if (!doc.RootElement.TryGetProperty("rbnf", out var rbnfRoot))
-            return null;
-
-        if (!rbnfRoot.TryGetProperty("rbnf", out var rbnf))
-            return null;
-
-        if (!rbnf.TryGetProperty("OrdinalRules", out var ordinalRules))
-            return null;
+        // rbnf.rbnf.OrdinalRules, inline (CLDR 48 and earlier) or in an external rules file (CLDR 49+)
+        var ruleSets = await RbnfRulesReader.ReadAsync(jsonPath, "OrdinalRules", ct);
 
         // Look for %digits-ordinal rule (the default ordinal formatter)
-        if (!ordinalRules.TryGetProperty("%digits-ordinal", out var digitsOrdinal))
+        if (ruleSets == null || !ruleSets.TryGetValue("%digits-ordinal", out var digitsOrdinal))
             return null;
 
-        // The rules are in an array format: [["0", "=#,##0=$(ordinal,one{st}two{nd}few{rd}other{th})$;"]]
-        if (digitsOrdinal.ValueKind != JsonValueKind.Array)
-            return null;
-
-        foreach (var rule in digitsOrdinal.EnumerateArray())
+        // Rule text such as "=#,##0=$(ordinal,one{st}two{nd}few{rd}other{th})$;"
+        foreach (var (_, ruleText) in digitsOrdinal)
         {
-            if (rule.ValueKind != JsonValueKind.Array)
-                continue;
-
-            var ruleArray = rule.EnumerateArray().ToList();
-            if (ruleArray.Count < 2)
-                continue;
-
-            var ruleText = ruleArray[1].GetString();
-            if (string.IsNullOrEmpty(ruleText))
-                continue;
-
             var suffixes = ParseOrdinalSuffixes(ruleText);
             if (suffixes != null && suffixes.Count > 0)
                 return suffixes;

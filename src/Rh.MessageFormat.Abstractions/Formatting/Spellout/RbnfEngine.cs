@@ -65,7 +65,7 @@ public sealed class RbnfEngine
         {
             var ch = template[i];
 
-            // Handle optional sections: [text]
+            // Handle optional sections: [text] or [text|alternative]
             if (ch == '[')
             {
                 var endBracket = FindMatchingBracket(template, i);
@@ -73,11 +73,17 @@ public sealed class RbnfEngine
                 {
                     var optionalContent = template.Substring(i + 1, endBracket - i - 1);
 
-                    // Process optional content only if there's a remainder
+                    // [a|b]: "a" when there is a remainder, "b" when the number is an even multiple
+                    // of the rule's divisor (e.g. CLDR 49+ "twent[y->>|ieth]"). [a]: "a" or nothing.
+                    var separator = FindAlternativeSeparator(optionalContent);
                     var remainder = GetRemainder(number, rule);
-                    if (remainder > 0)
+                    var content = remainder > 0
+                        ? (separator >= 0 ? optionalContent.Substring(0, separator) : optionalContent)
+                        : (separator >= 0 ? optionalContent.Substring(separator + 1) : string.Empty);
+
+                    if (content.Length > 0)
                     {
-                        ProcessOptionalSection(number, rule, currentRuleSet, optionalContent, output, depth);
+                        ProcessOptionalSection(number, rule, currentRuleSet, content, output, depth);
                     }
 
                     i = endBracket + 1;
@@ -231,6 +237,29 @@ public sealed class RbnfEngine
         // For rules like "100", get the remainder after dividing by 100
         var divisor = rule.BaseValue;
         return Math.Abs(number) % divisor;
+    }
+
+    /// <summary>
+    /// Finds the '|' that separates the two alternatives of an optional section, ignoring nested sections.
+    /// </summary>
+    private static int FindAlternativeSeparator(string content)
+    {
+        var depth = 0;
+        for (var i = 0; i < content.Length; i++)
+        {
+            switch (content[i])
+            {
+                case '[':
+                    depth++;
+                    break;
+                case ']':
+                    depth--;
+                    break;
+                case '|' when depth == 0:
+                    return i;
+            }
+        }
+        return -1;
     }
 
     private static int FindMatchingBracket(string text, int start)

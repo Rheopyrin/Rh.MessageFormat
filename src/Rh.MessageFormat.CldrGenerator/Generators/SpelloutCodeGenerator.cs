@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 
 namespace Rh.MessageFormat.CldrGenerator.Generators;
 
@@ -125,32 +124,15 @@ public class SpelloutCodeGenerator
         return false;
     }
 
-    private async Task<SpelloutFileData?> ParseRbnfFileAsync(string jsonFile, CancellationToken ct)
+    private static async Task<SpelloutFileData?> ParseRbnfFileAsync(string jsonFile, CancellationToken ct)
     {
-        var json = await File.ReadAllTextAsync(jsonFile, ct);
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-
-        if (!root.TryGetProperty("rbnf", out var rbnfRoot))
-            return null;
-
-        if (!rbnfRoot.TryGetProperty("rbnf", out var rbnfData))
-            return null;
-
-        if (!rbnfData.TryGetProperty("SpelloutRules", out var spelloutRules))
+        var ruleSets = await RbnfRulesReader.ReadAsync(jsonFile, "SpelloutRules", ct);
+        if (ruleSets == null)
             return null;
 
         var result = new SpelloutFileData();
-
-        foreach (var property in spelloutRules.EnumerateObject())
+        foreach (var (ruleSetName, rules) in ruleSets)
         {
-            // Skip metadata properties
-            if (property.Name.StartsWith("_"))
-                continue;
-
-            var ruleSetName = property.Name;
-            var rules = ParseRuleSet(property.Value);
-
             if (rules.Count > 0)
             {
                 result.RuleSets[ruleSetName] = rules;
@@ -158,31 +140,6 @@ public class SpelloutCodeGenerator
         }
 
         return result;
-    }
-
-    private List<(string Key, string Value)> ParseRuleSet(JsonElement ruleSetElement)
-    {
-        var rules = new List<(string Key, string Value)>();
-
-        foreach (var ruleArray in ruleSetElement.EnumerateArray())
-        {
-            if (ruleArray.ValueKind != JsonValueKind.Array)
-                continue;
-
-            var items = ruleArray.EnumerateArray().ToList();
-            if (items.Count < 2)
-                continue;
-
-            var key = items[0].GetString();
-            var value = items[1].GetString();
-
-            if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(value))
-            {
-                rules.Add((key, value));
-            }
-        }
-
-        return rules;
     }
 
     private string GenerateSpelloutClass(string locale, string className, SpelloutFileData data)
@@ -253,7 +210,11 @@ public class SpelloutCodeGenerator
         sb.AppendLine("using System.Runtime.CompilerServices;");
         sb.AppendLine("using Rh.MessageFormat.Formatting.Spellout;");
         sb.AppendLine("using Rh.MessageFormat.CldrData.Services;");
-        sb.AppendLine("using Rh.MessageFormat.CldrData.Spellout.Generated;");
+        if (locales.Count > 0)
+        {
+            // The namespace only exists when at least one locale class was generated
+            sb.AppendLine("using Rh.MessageFormat.CldrData.Spellout.Generated;");
+        }
         sb.AppendLine();
         sb.AppendLine("namespace Rh.MessageFormat.CldrData.Spellout;");
         sb.AppendLine();
