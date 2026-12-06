@@ -76,7 +76,11 @@ public class OptionalCldrPackagesE2ETests
         var start = new DateTime(2026, 6, 15);
         var end = new DateTime(2026, 7, 20);
         var culture = new System.Globalization.CultureInfo("ar-SA");
-        Assert.IsNotType<System.Globalization.GregorianCalendar>(culture.DateTimeFormat.Calendar);
+
+        // ar-SA defaults to the Um Al-Qura calendar with NLS (Windows) and macOS ICU data,
+        // but to the Gregorian calendar with the ICU data of some Linux distributions
+        if (culture.DateTimeFormat.Calendar is System.Globalization.GregorianCalendar)
+            return;
 
         var result = Format("ar-SA", "{n, daterange, end, ::yMMMd}", start, end);
 

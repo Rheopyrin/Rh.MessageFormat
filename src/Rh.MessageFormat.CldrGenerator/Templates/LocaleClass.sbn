@@ -83,7 +83,7 @@ internal sealed class {{ ClassName }} : ICldrLocaleData
 {{~ end ~}}
 {{~ if HasCurrencyPattern ~}}
 
-    public string? CurrencyPattern => "{{ CurrencyPattern }}";
+    public string CurrencyPattern => "{{ CurrencyPattern }}";
 {{~ end ~}}
 {{~ if HasUnits ~}}
 
