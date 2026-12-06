@@ -18,7 +18,7 @@ A high-performance .NET implementation of the [ICU Message Format](https://unico
 - **Custom Formatters** - Extend with your own formatting functions
 - **Rich Text Tags** - Support for HTML/Markdown-style tags in messages
 - **AOT Compatible** - Fully trimmable and Native AOT ready
-- **Modern .NET** - Targets .NET 8.0 and .NET 10.0
+- **Modern .NET** - Targets .NET 8.0, .NET 10.0 and .NET 11.0
 
 ## Installation
 
