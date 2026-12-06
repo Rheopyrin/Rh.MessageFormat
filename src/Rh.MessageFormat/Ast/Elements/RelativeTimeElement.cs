@@ -1,3 +1,5 @@
+using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Rh.MessageFormat.Formatting.Formatters;
@@ -130,7 +132,10 @@ internal sealed class RelativeTimeElement : MessageElement
             uint ui => ui,
             ulong ul => ul,
             ushort us => us,
-            _ => double.TryParse(value.ToString(), out var result) ? result : 0
+            string str => double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0,
+            IFormattable formattable => double.TryParse(formattable.ToString(null, CultureInfo.InvariantCulture),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out var result) ? result : 0,
+            _ => 0
         };
     }
 }

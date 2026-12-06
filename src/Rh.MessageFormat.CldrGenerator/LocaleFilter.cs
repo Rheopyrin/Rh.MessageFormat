@@ -151,7 +151,9 @@ public static class LocaleFilter
     public static IEnumerable<string> GetRequestedRegionalVariants()
     {
         if (_userFilteredLocales == null)
+        {
             return Enumerable.Empty<string>();
+        }
 
         return _userFilteredLocales.Where(l => l.Contains('-'));
     }

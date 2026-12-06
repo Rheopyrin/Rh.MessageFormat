@@ -26,7 +26,9 @@ public sealed class GeneratedCodeValidator
 
         var type = _assembly.GetType(fullName);
         if (type == null)
+        {
             return null;
+        }
 
         // Get the Instance property (singleton)
         var instanceProperty = type.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
@@ -48,7 +50,9 @@ public sealed class GeneratedCodeValidator
     {
         var instance = GetLocaleDataInstance(locale);
         if (instance == null)
+        {
             return null;
+        }
 
         var context = new PluralContext(number);
         return instance.GetPluralCategory(context);
@@ -61,7 +65,9 @@ public sealed class GeneratedCodeValidator
     {
         var instance = GetLocaleDataInstance(locale);
         if (instance == null)
+        {
             return null;
+        }
 
         var context = new PluralContext(number);
         return instance.GetPluralCategory(context);
@@ -74,7 +80,9 @@ public sealed class GeneratedCodeValidator
     {
         var instance = GetLocaleDataInstance(locale);
         if (instance == null)
+        {
             return null;
+        }
 
         var context = new PluralContext(number);
         return instance.GetOrdinalCategory(context);
@@ -87,7 +95,9 @@ public sealed class GeneratedCodeValidator
     {
         var instance = GetLocaleDataInstance(locale);
         if (instance == null)
+        {
             return null;
+        }
 
         return instance.TryGetCurrencyUnitPattern(category, out var pattern) ? pattern : null;
     }
@@ -110,7 +120,9 @@ public sealed class GeneratedCodeValidator
         var method = _assembly.GetType("Rh.MessageFormat.CldrData.Generated.CurrencyFractions")
             ?.GetMethod("TryGetDigits", BindingFlags.Public | BindingFlags.Static);
         if (method == null)
+        {
             return null;
+        }
 
         var args = new object?[] { currencyCode, null };
         return (bool)method.Invoke(null, args)! ? (int)args[1]! : null;
@@ -123,10 +135,14 @@ public sealed class GeneratedCodeValidator
     {
         var instance = GetLocaleDataInstance(locale);
         if (instance == null)
+        {
             return null;
+        }
 
         if (instance.TryGetCurrency(currencyCode, out var data))
+        {
             return data;
+        }
 
         return null;
     }
@@ -138,10 +154,14 @@ public sealed class GeneratedCodeValidator
     {
         var instance = GetLocaleDataInstance(locale);
         if (instance == null)
+        {
             return null;
+        }
 
         if (instance.TryGetUnit(unitId, out var data))
+        {
             return data;
+        }
 
         return null;
     }
@@ -162,10 +182,14 @@ public sealed class GeneratedCodeValidator
     {
         var instance = GetLocaleDataInstance(locale);
         if (instance == null)
+        {
             return null;
+        }
 
         if (instance.TryGetListPattern(type, out var data))
+        {
             return data;
+        }
 
         return null;
     }
@@ -177,10 +201,14 @@ public sealed class GeneratedCodeValidator
     {
         var instance = GetLocaleDataInstance(locale);
         if (instance == null)
+        {
             return null;
+        }
 
         if (instance.TryGetRelativeTime(field, width, out var data))
+        {
             return data;
+        }
 
         return null;
     }

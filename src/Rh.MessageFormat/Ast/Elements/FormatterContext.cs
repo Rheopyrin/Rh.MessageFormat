@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Abstractions.Models;
 using Rh.MessageFormat.Custom;
 using Rh.MessageFormat.Exceptions;
 using Rh.MessageFormat.Formatting;
+using Rh.MessageFormat.Formatting.Numbers;
 
 namespace Rh.MessageFormat.Ast.Elements;
 
@@ -64,6 +66,18 @@ internal ref struct FormatterContext
         _tagHandlers = tagHandlers;
         _requireAllVariables = requireAllVariables;
     }
+
+    /// <summary>
+    /// The number of the closest enclosing plural or selectordinal case (value minus offset),
+    /// used to format <c>#</c>. Null outside plural content.
+    /// </summary>
+    public double? PluralNumber { get; set; }
+
+    /// <summary>
+    /// True when formatting with <c>FormatHtmlMessage</c>. String values are escaped up front;
+    /// other values that are printed as text are escaped when they are formatted.
+    /// </summary>
+    public bool HtmlMode { get; set; }
 
     public CultureInfo Culture
     {
@@ -163,18 +177,70 @@ internal ref struct FormatterContext
             return 0;
         }
 
-        return value switch
+        switch (value)
         {
-            int i => i,
-            long l => l,
-            double d => d,
-            float f => f,
-            decimal m => (double)m,
-            short s => s,
-            byte b => b,
-            string str => double.Parse(str, CultureInfo.InvariantCulture),
-            _ => Convert.ToDouble(value)
-        };
+            case int i: return i;
+            case long l: return l;
+            case double d: return d;
+            case float f: return f;
+            case decimal m: return (double)m;
+            case short s: return s;
+            case byte b: return b;
+            case string str:
+                if (double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+                {
+                    return parsed;
+                }
+
+                throw new MessageFormatterException($"The value '{str}' of variable '{variable}' is not a number.");
+        }
+
+        try
+        {
+            return Convert.ToDouble(value, CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is not MessageFormatterException)
+        {
+            throw new MessageFormatterException(
+                $"The value of variable '{variable}' ({value.GetType().Name}) cannot be used as a number.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Gets a numeric argument as an exact decimal: <see cref="decimal"/>, integer and numeric string values
+    /// keep every digit, doubles use their shortest round-trip form.
+    /// </summary>
+    public DecimalQuantity GetNumber(string variable)
+    {
+        if (!_args.TryGetValue(variable, out var value) || value == null)
+        {
+            return DecimalQuantity.FromDouble(GetDoubleValue(variable));
+        }
+
+        switch (value)
+        {
+            case double d: return DecimalQuantity.FromDouble(d);
+            case int i: return DecimalQuantity.FromLong(i);
+            case long l: return DecimalQuantity.FromLong(l);
+            case decimal m: return DecimalQuantity.FromDecimal(m);
+            case float f: return DecimalQuantity.FromFloat(f);
+            case short s: return DecimalQuantity.FromLong(s);
+            case byte b: return DecimalQuantity.FromLong(b);
+            case sbyte sb: return DecimalQuantity.FromLong(sb);
+            case ushort us: return DecimalQuantity.FromLong(us);
+            case uint ui: return DecimalQuantity.FromLong(ui);
+            case ulong ul: return DecimalQuantity.FromUnsigned(ul);
+            case BigInteger bi: return DecimalQuantity.FromBigInteger(bi);
+            case string str:
+                if (DecimalQuantity.TryParse(str, out var parsed))
+                {
+                    return parsed;
+                }
+
+                throw new MessageFormatterException($"The value '{str}' of variable '{variable}' is not a number.");
+            default:
+                return DecimalQuantity.FromDouble(GetDoubleValue(variable));
+        }
     }
 
     /// <summary>
@@ -218,16 +284,36 @@ internal ref struct FormatterContext
     public string TransformDigits(string input)
     {
         if (string.IsNullOrEmpty(input))
+        {
             return input;
+        }
 
         // Try to get numbering system with locale fallback
         var numberingSystem = GetNumberingSystemWithFallback();
-        if (string.IsNullOrEmpty(numberingSystem) || numberingSystem == "latn")
+        if (string.IsNullOrEmpty(numberingSystem) || numberingSystem == Constants.NumberingSystems.Latin)
+        {
             return input;
+        }
 
         // Get digits for the numbering system
         if (!_cldrDataProvider.TryGetNumberSystemDigits(numberingSystem, out var digits))
+        {
             return input;
+        }
+
+        return NumberSystemTransformer.Transform(input, digits);
+    }
+
+    /// <summary>
+    /// Transforms Latin digits in the input to the given numbering system (e.g. "arab", "deva").
+    /// </summary>
+    public string TransformDigits(string input, string numberingSystem)
+    {
+        if (string.IsNullOrEmpty(input) || numberingSystem == Constants.NumberingSystems.Latin ||
+            !_cldrDataProvider.TryGetNumberSystemDigits(numberingSystem, out var digits))
+        {
+            return input;
+        }
 
         return NumberSystemTransformer.Transform(input, digits);
     }
@@ -242,8 +328,10 @@ internal ref struct FormatterContext
         if (_cldrDataProvider.TryGetLocaleData(_locale, out var localeData) && localeData != null)
         {
             var ns = localeData.DefaultNumberingSystem;
-            if (!string.IsNullOrEmpty(ns) && ns != "latn")
+            if (!string.IsNullOrEmpty(ns) && ns != Constants.NumberingSystems.Latin)
+            {
                 return ns;
+            }
         }
 
         // Try base locale (e.g., "bn" from "bn-BD")
@@ -251,8 +339,10 @@ internal ref struct FormatterContext
         if (baseLocale != null && _cldrDataProvider.TryGetLocaleData(baseLocale, out localeData) && localeData != null)
         {
             var ns = localeData.DefaultNumberingSystem;
-            if (!string.IsNullOrEmpty(ns) && ns != "latn")
+            if (!string.IsNullOrEmpty(ns) && ns != Constants.NumberingSystems.Latin)
+            {
                 return ns;
+            }
         }
 
         // Try fallback locale

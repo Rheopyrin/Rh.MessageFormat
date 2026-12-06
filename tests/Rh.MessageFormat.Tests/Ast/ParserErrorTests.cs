@@ -194,9 +194,9 @@ public class ParserErrorTests
     {
         var args = new Dictionary<string, object?>();
 
-        var result = _formatter.FormatMessage("Use '{ and '}' for placeholders", args);
+        var result = _formatter.FormatMessage("Use '{' and '}' for placeholders", args);
 
-        Assert.Contains("{", result);
+        Assert.Equal("Use { and } for placeholders", result);
     }
 
     [Fact]

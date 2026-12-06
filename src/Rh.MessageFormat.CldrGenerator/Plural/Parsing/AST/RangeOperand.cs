@@ -14,7 +14,9 @@ public class RangeOperand : IRightOperand
     public override bool Equals(object? obj)
     {
         if (obj is RangeOperand n)
+        {
             return n.Start == Start && n.End == End;
+        }
 
         return this == obj;
     }

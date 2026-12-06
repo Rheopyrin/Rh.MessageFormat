@@ -16,7 +16,8 @@ public static class CurrencyFractionsCodeGenerator
     /// <param name="fractionDigits">Fraction digits by currency code, including "DEFAULT".</param>
     /// <param name="outputDir">Output directory for the generated file.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static async Task GenerateAsync(IReadOnlyDictionary<string, int> fractionDigits, string outputDir, CancellationToken ct = default)
+    public static async Task GenerateAsync(IReadOnlyDictionary<string, int> fractionDigits, string outputDir, CancellationToken ct = default,
+        IReadOnlyDictionary<string, (int Digits, int Rounding)>? cashRounding = null)
     {
         // CLDR: currencies without an entry use DEFAULT (2 digits)
         var defaultDigits = fractionDigits.TryGetValue(DefaultKey, out var d) ? d : 2;
@@ -69,6 +70,31 @@ public static class CurrencyFractionsCodeGenerator
         sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine("        return HasData;");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    private static readonly Dictionary<string, (int Digits, int Rounding)> _cash = new(StringComparer.OrdinalIgnoreCase)");
+        sb.AppendLine("    {");
+        foreach (var (code, cash) in (cashRounding ?? new Dictionary<string, (int Digits, int Rounding)>()).OrderBy(kvp => kvp.Key, StringComparer.Ordinal))
+        {
+            sb.AppendLine($"        [\"{code}\"] = ({cash.Digits}, {cash.Rounding}),");
+        }
+        sb.AppendLine("    };");
+        sb.AppendLine();
+        sb.AppendLine("    /// <summary>");
+        sb.AppendLine("    /// Gets the cash rounding of a currency: the fraction digits and the rounding increment in");
+        sb.AppendLine("    /// units of the last digit (0 for none). Currencies without an entry round cash like other amounts.");
+        sb.AppendLine("    /// </summary>");
+        sb.AppendLine("    public static bool TryGetCashRounding(string currencyCode, out int digits, out int rounding)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        if (_cash.TryGetValue(currencyCode, out var cash))");
+        sb.AppendLine("        {");
+        sb.AppendLine("            digits = cash.Digits;");
+        sb.AppendLine("            rounding = cash.Rounding;");
+        sb.AppendLine("            return true;");
+        sb.AppendLine("        }");
+        sb.AppendLine();
+        sb.AppendLine("        rounding = 0;");
+        sb.AppendLine("        return TryGetDigits(currencyCode, out digits);");
         sb.AppendLine("    }");
         sb.AppendLine("}");
 

@@ -95,21 +95,41 @@ internal static class Constants
         {
             // Base types
             public const string Percent = "percent";
+            public const string PercentX100 = "%x100";
             public const string Permille = "permille";
+            public const string BaseUnit = "base-unit";
+            public const string Ordinal = "ordinal";
 
             // Notation
             public const string CompactShort = "compact-short";
             public const string CompactLong = "compact-long";
             public const string Scientific = "scientific";
             public const string Engineering = "engineering";
+            public const string NotationSimple = "notation-simple";
 
-            // Sign display
-            public const string SignAlways = "sign-always";
-            public const string SignNever = "sign-never";
-            public const string SignExceptZero = "sign-except-zero";
-            public const string SignAccounting = "sign-accounting";
-            public const string SignAccountingAlways = "sign-accounting-always";
-            public const string SignAccountingExceptZero = "sign-accounting-except-zero";
+            // Precision
+            public const string PrecisionInteger = "precision-integer";
+            public const string PrecisionUnlimited = "precision-unlimited";
+            public const string PrecisionCurrencyStandard = "precision-currency-standard";
+            public const string PrecisionCurrencyCash = "precision-currency-cash";
+            public const string PrecisionIncrement = "precision-increment";
+            public const string HideIfWhole = "w";
+
+            // Rounding modes
+            public const string RoundingCeiling = "rounding-mode-ceiling";
+            public const string RoundingFloor = "rounding-mode-floor";
+            public const string RoundingDown = "rounding-mode-down";
+            public const string RoundingUp = "rounding-mode-up";
+            public const string RoundingHalfEven = "rounding-mode-half-even";
+            public const string RoundingHalfOdd = "rounding-mode-half-odd";
+            public const string RoundingHalfCeiling = "rounding-mode-half-ceiling";
+            public const string RoundingHalfFloor = "rounding-mode-half-floor";
+            public const string RoundingHalfDown = "rounding-mode-half-down";
+            public const string RoundingHalfUp = "rounding-mode-half-up";
+            public const string RoundingUnnecessary = "rounding-mode-unnecessary";
+
+            // Integer width
+            public const string IntegerWidthTrunc = "integer-width-trunc";
 
             // Grouping
             public const string GroupOff = "group-off";
@@ -117,39 +137,115 @@ internal static class Constants
             public const string GroupAuto = "group-auto";
             public const string GroupOnAligned = "group-on-aligned";
             public const string GroupAlways = "group-always";
+            public const string GroupThousands = "group-thousands";
 
-            // Ordinal
-            public const string Ordinal = "ordinal";
+            // Numbering system
+            public const string Latin = "latin";
+
+            // Sign display
+            public const string SignAuto = "sign-auto";
+            public const string SignAlways = "sign-always";
+            public const string SignNever = "sign-never";
+            public const string SignExceptZero = "sign-except-zero";
+            public const string SignNegative = "sign-negative";
+            public const string SignAccounting = "sign-accounting";
+            public const string SignAccountingAlways = "sign-accounting-always";
+            public const string SignAccountingExceptZero = "sign-accounting-except-zero";
+            public const string SignAccountingNegative = "sign-accounting-negative";
 
             // Unit width
             public const string UnitWidthShort = "unit-width-short";
             public const string UnitWidthNarrow = "unit-width-narrow";
+            public const string UnitWidthFormal = "unit-width-formal";
+            public const string UnitWidthVariant = "unit-width-variant";
             public const string UnitWidthFullName = "unit-width-full-name";
             public const string UnitWidthIsoCode = "unit-width-iso-code";
-            public const string PrecisionInteger = "precision-integer";
+            public const string UnitWidthHidden = "unit-width-hidden";
 
             // Currency display
             public const string CurrencySymbol = "currency-symbol";
             public const string CurrencyNarrowSymbol = "currency-narrow-symbol";
+
+            // Decimal separator
+            public const string DecimalAuto = "decimal-auto";
+            public const string DecimalAlways = "decimal-always";
 
             // Stems (used with / separator)
             public const string CurrencyStem = "currency";
             public const string ScaleStem = "scale";
             public const string UnitStem = "unit";
             public const string MeasureUnitStem = "measure-unit";
+            public const string PerMeasureUnitStem = "per-measure-unit";
             public const string IntegerWidthStem = "integer-width";
+            public const string NumberingSystemStem = "numbering-system";
 
             // Concise tokens
-            public const char PercentChar = '%';
-            public const char CompactShortChar = 'K';
+            public const string PercentToken = "%";
+            public const string CompactShortToken = "K";
             public const string CompactLongToken = "KK";
             public const string SignAlwaysToken = "+!";
             public const string SignNeverToken = "+_";
             public const string SignExceptZeroToken = "+?";
+            public const string SignNegativeToken = "+-";
             public const string AccountingToken = "()";
+            public const string AccountingAlwaysToken = "()!";
+            public const string AccountingExceptZeroToken = "()?";
+            public const string AccountingNegativeToken = "()-";
             public const string GroupOffToken = ",_";
             public const string GroupMin2Token = ",?";
             public const string GroupAlwaysToken = ",!";
+            public const string GroupThousandsToken = ",=";
+        }
+
+        /// <summary>
+        /// Text of the values that are not finite numbers.
+        /// </summary>
+        public static class Special
+        {
+            public const string NaN = "NaN";
+            public const string Infinity = "Infinity";
+            public const string NegativeInfinity = "-Infinity";
+
+            /// <summary>The infinity sign of CLDR number symbols.</summary>
+            public const string InfinitySign = "\u221E";
+        }
+
+        /// <summary>
+        /// .NET format strings and CLDR pattern parts used to build number patterns.
+        /// </summary>
+        public static class Patterns
+        {
+            /// <summary>Round-trip format of a double: its shortest exact text.</summary>
+            public const string RoundTrip = "R";
+
+            /// <summary>The number part of a currency pattern built from a .NET culture.</summary>
+            public const string CurrencyNumber = "#,##0.00";
+
+            /// <summary>The value formatted to find where a .NET culture puts the number in a currency pattern.</summary>
+            public const string SampleDigit = "1";
+
+            /// <summary>Separates the positive and negative subpatterns.</summary>
+            public const char SubpatternSeparator = ';';
+
+            public const char AccountingOpen = '(';
+            public const char AccountingClose = ')';
+
+            /// <summary>A CLDR compact pattern of "0" means the number has no compact form.</summary>
+            public const string NoCompactForm = "0";
+
+            /// <summary>Separates the parts of a compact pattern key: "s:1000:one".</summary>
+            public const char CompactKeySeparator = ':';
+        }
+
+        /// <summary>
+        /// English ordinal suffixes, used when the locale has no ordinal data.
+        /// </summary>
+        public static class EnglishOrdinalSuffixes
+        {
+            public const string One = "st";
+            public const string Two = "nd";
+            public const string Few = "rd";
+            public const string Other = "th";
         }
 
         /// <summary>
@@ -175,7 +271,38 @@ internal static class Constants
             public const char Minus = '-';
             public const string Permille = "\u2030";
             public const string PercentSymbol = "%";
+            public const char Exponent = 'E';
+            public const char NoBreakSpace = '\u00A0';
+
+            /// <summary>The CLDR root approximately sign, used when the locale has none.</summary>
+            public const string Approximately = "~";
         }
+    }
+
+    /// <summary>
+    /// The pattern placeholders of CLDR: "{0}" and "{1}".
+    /// </summary>
+    public static class PatternPlaceholders
+    {
+        public const string First = "{0}";
+        public const string Second = "{1}";
+    }
+
+    /// <summary>
+    /// Locale identifiers the formatter falls back to.
+    /// </summary>
+    public static class Locales
+    {
+        public const string English = "en";
+    }
+
+    /// <summary>
+    /// CLDR numbering systems.
+    /// </summary>
+    public static class NumberingSystems
+    {
+        /// <summary>Latin digits 0-9: no digit transform.</summary>
+        public const string Latin = "latn";
     }
 
     /// <summary>
@@ -378,9 +505,21 @@ internal static class Constants
         /// </summary>
         public static class Placeholders
         {
-            public const string First = "{0}";
-            public const string Second = "{1}";
+            public const string First = PatternPlaceholders.First;
+            public const string Second = PatternPlaceholders.Second;
             public const int PlaceholderLength = 3;
+        }
+
+        /// <summary>
+        /// English list patterns, used when the locale has no list data.
+        /// </summary>
+        public static class FallbackPatterns
+        {
+            public const string Middle = "{0}, {1}";
+            public const string ConjunctionEnd = "{0}, and {1}";
+            public const string ConjunctionTwo = "{0} and {1}";
+            public const string DisjunctionEnd = "{0}, or {1}";
+            public const string DisjunctionTwo = "{0} or {1}";
         }
     }
 
@@ -410,6 +549,11 @@ internal static class Constants
         }
 
         /// <summary>
+        /// The default maximum nesting depth of arguments and tags in a message.
+        /// </summary>
+        public const int DefaultMaxNestingDepth = 100;
+
+        /// <summary>
         /// Special sequences used in parsing.
         /// </summary>
         public static class Sequences
@@ -434,8 +578,26 @@ internal static class Constants
             "digital-", "speed-", "area-", "pressure-", "energy-",
             "acceleration-", "angle-", "concentr-", "consumption-",
             "electric-", "frequency-", "force-", "graphics-", "light-",
-            "power-", "torque-"
+            "magnetic-", "power-", "torque-"
         };
+
+        /// <summary>The category prefix of duration units ("duration-hour").</summary>
+        public const string DurationPrefix = "duration-";
+
+        /// <summary>Joins the two units of a built-in per unit ("kilometer-per-hour").</summary>
+        public const string PerInfix = "-per-";
+
+        /// <summary>The unit data key of a unit's "per" pattern ("{0}/h").</summary>
+        public const string PerKey = "per";
+
+        /// <summary>The pseudo-unit whose "compound" pattern joins a unit and a per unit ("{0}/{1}").</summary>
+        public const string CompoundKey = "compound";
+
+        /// <summary>The compound pattern when the locale has none.</summary>
+        public const string DefaultCompoundPattern = "{0}/{1}";
+
+        /// <summary>Separates the width and the key of a unit display name ("short:per").</summary>
+        public const char KeySeparator = ':';
 
         /// <summary>
         /// Unit display width types.
@@ -544,11 +706,6 @@ internal static class Constants
         /// Tolerance for comparing floating point numbers to integers.
         /// </summary>
         public const double IntegerTolerance = 0.0001;
-
-        /// <summary>
-        /// General number format specifier.
-        /// </summary>
-        public const string GeneralNumberFormat = "G";
     }
 
     /// <summary>
@@ -558,8 +715,182 @@ internal static class Constants
     {
         public const string Empty = "";
         public const string Space = " ";
+        public const char SpaceChar = ' ';
         public const char DashChar = '-';
         public const char UnderscoreChar = '_';
+    }
+
+    /// <summary>
+    /// HTML special characters and the entities that replace them.
+    /// </summary>
+    public static class Html
+    {
+        public const char Ampersand = '&';
+        public const char DoubleQuote = '"';
+        public const char Apostrophe = '\'';
+        public const char LessThan = '<';
+        public const char GreaterThan = '>';
+
+        public const string AmpersandEntity = "&amp;";
+        public const string DoubleQuoteEntity = "&quot;";
+        public const string ApostropheEntity = "&#39;";
+        public const string ApostrophePaddedEntity = "&#039;";
+        public const string LessThanEntity = "&lt;";
+        public const string GreaterThanEntity = "&gt;";
+    }
+
+    /// <summary>
+    /// Parts of an ISO 8601 duration: "P1Y2M3DT4H5M6S".
+    /// </summary>
+    public static class Iso8601
+    {
+        public const string Period = "P";
+        public const string NegativePeriod = "-P";
+        public const char Time = 'T';
+        public const char Years = 'Y';
+        public const char Months = 'M';
+        public const char Weeks = 'W';
+        public const char Days = 'D';
+        public const char Hours = 'H';
+        public const char Minutes = 'M';
+        public const char Seconds = 'S';
+
+        /// <summary>The zero duration.</summary>
+        public const string Zero = "PT0S";
+
+        /// <summary>The time part of the zero duration.</summary>
+        public const string ZeroTime = "T0S";
+
+        /// <summary>Seconds with a fraction, up to milliseconds.</summary>
+        public const string FractionalSecondsFormat = "F3";
+    }
+
+    /// <summary>
+    /// Spellout style names of the message syntax: {n, spellout, ordinal}.
+    /// </summary>
+    public static class SpelloutStyles
+    {
+        public const string Cardinal = "cardinal";
+        public const string Ordinal = "ordinal";
+        public const string Verbose = "verbose";
+        public const string Year = "year";
+    }
+
+    /// <summary>
+    /// Number range formatting constants.
+    /// </summary>
+    public static class NumberRange
+    {
+        /// <summary>The CLDR root range pattern, used when the locale has none.</summary>
+        public const string DefaultPattern = "{0}\u2013{1}";
+
+        /// <summary>The space ICU puts around the separator when the numbers have affixes ("$3 – $5").</summary>
+        public const char AffixSpacing = ' ';
+    }
+
+    /// <summary>
+    /// Duration formatting constants.
+    /// </summary>
+    public static class Duration
+    {
+        /// <summary>The style name of {n, duration, timer}.</summary>
+        public const string TimerStyle = "timer";
+
+        /// <summary>The template of the timer style.</summary>
+        public const string TimerTemplate = "{hours}:{minutes}:{seconds}";
+
+        /// <summary>The template of the word styles: every non-zero unit, largest first.</summary>
+        public const string DefaultTemplate = "{years} {months} {days} {hours} {minutes} {seconds}";
+
+        /// <summary>Plural unit names accepted in templates.</summary>
+        public static class PluralNames
+        {
+            public const string Years = "years";
+            public const string Months = "months";
+            public const string Days = "days";
+            public const string Hours = "hours";
+            public const string Minutes = "minutes";
+            public const string Seconds = "seconds";
+        }
+
+        /// <summary>
+        /// English unit patterns, used when the locale has no unit data.
+        /// </summary>
+        public static class FallbackPatterns
+        {
+            public const string NarrowYear = "{0}y";
+            public const string NarrowMonth = "{0}m";
+            public const string NarrowDay = "{0}d";
+            public const string NarrowHour = "{0}h";
+            public const string NarrowMinute = "{0}m";
+            public const string NarrowSecond = "{0}s";
+
+            public const string ShortYear = "{0} yr";
+            public const string ShortYears = "{0} yrs";
+            public const string ShortMonth = "{0} mth";
+            public const string ShortMonths = "{0} mths";
+            public const string ShortDay = "{0} day";
+            public const string ShortDays = "{0} days";
+            public const string ShortHour = "{0} hr";
+            public const string ShortMinute = "{0} min";
+            public const string ShortSecond = "{0} sec";
+
+            /// <summary>The long form: the number, a space and the unit name ("{0} hour").</summary>
+            public const string LongPrefix = "{0} ";
+
+            /// <summary>Makes a long English unit name plural ("hours").</summary>
+            public const string PluralSuffix = "s";
+        }
+
+        /// <summary>
+        /// Templates and arguments of the DurationUnitFormat API.
+        /// </summary>
+        public static class UnitFormat
+        {
+            /// <summary>The argument of the unit messages ("{value, plural, ...}").</summary>
+            public const string ValueArgument = "value";
+
+            public const string ValuePlaceholder = "{value}";
+            public const string UnitPlaceholder = "{unit}";
+
+            public const string DefaultFormat = "{seconds}";
+            public const string DefaultTimerFormat = "{minutes}:{seconds}";
+            public const string DefaultDurationFormat = "{value} {unit}";
+
+            /// <summary>The digits of each timer value ("05").</summary>
+            public const int TimerDigits = 2;
+
+            public const string YearMessage = "{value, plural, one {year} other {years}}";
+            public const string MonthMessage = "{value, plural, one {month} other {months}}";
+            public const string DayMessage = "{value, plural, one {day} other {days}}";
+            public const string HourMessage = "{value, plural, one {hour} other {hours}}";
+            public const string MinuteMessage = "{value, plural, one {minute} other {minutes}}";
+            public const string SecondMessage = "{value, plural, one {second} other {seconds}}";
+        }
+
+        /// <summary>
+        /// English unit names of the DurationUnitFormat short and narrow styles.
+        /// </summary>
+        public static class EnglishUnitNames
+        {
+            public const string NarrowYear = "y";
+            public const string NarrowMonth = "m";
+            public const string NarrowDay = "d";
+            public const string NarrowHour = "h";
+            public const string NarrowMinute = "m";
+            public const string NarrowSecond = "s";
+
+            public const string ShortYear = "yr";
+            public const string ShortYears = "yrs";
+            public const string ShortMonth = "mo";
+            public const string ShortMonths = "mos";
+            public const string ShortHour = "hr";
+            public const string ShortHours = "hrs";
+            public const string ShortMinute = "min";
+            public const string ShortMinutes = "mins";
+            public const string ShortSecond = "sec";
+            public const string ShortSeconds = "secs";
+        }
     }
 
     /// <summary>
@@ -596,6 +927,30 @@ internal static class Constants
         /// Hyphen separator without spaces.
         /// </summary>
         public const string HyphenNoSpace = "-";
+
+        /// <summary>The short date skeleton a time-only range shows when the days differ.</summary>
+        public const string ShortDateSkeleton = "yMd";
+
+        /// <summary>Interval pattern keys from the widest field to the narrowest.</summary>
+        public const string KeysWidestFirst = "GyMdBaHhm";
+
+        /// <summary>The localized GMT format's prefix ("GMT+2").</summary>
+        public const string Gmt = "GMT";
+
+        /// <summary>The ISO 8601 designator of UTC.</summary>
+        public const string UtcDesignator = "Z";
+
+        /// <summary>Marks a lone .NET custom format specifier ("%d"), which alone would be a standard format.</summary>
+        public const char SingleSpecifierPrefix = '%';
+
+        /// <summary>Escapes the next character of a .NET custom format.</summary>
+        public const char FormatEscape = '\\';
+
+        /// <summary>.NET format of a zero-padded integer; the width follows ("D2").</summary>
+        public const string PaddedInteger = "D";
+
+        /// <summary>Two-digit zero-padded integer.</summary>
+        public const string TwoDigits = "D2";
 
         /// <summary>
         /// Standard .NET date format strings.

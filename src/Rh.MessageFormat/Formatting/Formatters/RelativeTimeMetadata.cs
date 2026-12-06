@@ -34,7 +34,7 @@ internal static class RelativeTimeMetadata
         // Validate field using O(1) HashSet lookup
         if (!ValidFieldsSet.Contains(field))
         {
-            return FormatFallback(value, field);
+            return FormatFallback(ref ctx, value, field);
         }
 
         // Validate style using O(1) HashSet lookup
@@ -49,7 +49,7 @@ internal static class RelativeTimeMetadata
         // Try to get relative time data
         if (!TryGetRelativeTime(ref ctx, field, style, out var data))
         {
-            return FormatFallback(value, field);
+            return FormatFallback(ref ctx, value, field);
         }
 
         // For numeric="auto", try relative type strings first (yesterday, today, tomorrow)
@@ -72,14 +72,14 @@ internal static class RelativeTimeMetadata
         // Get plural category
         var pluralCategory = PluralHelper.GetPluralCategory(ref ctx, absValue);
 
-        // Get the appropriate pattern
+        // Get the appropriate pattern; as in ICU, -0 is in the past ("0 days ago")
         string pattern;
-        if (value < 0)
+        if (IsPast(value))
         {
             // Past
             if (!data.TryGetPastPattern(pluralCategory, out pattern))
             {
-                return FormatFallback(value, field);
+                return FormatFallback(ref ctx, value, field);
             }
         }
         else
@@ -87,12 +87,12 @@ internal static class RelativeTimeMetadata
             // Future (including 0)
             if (!data.TryGetFuturePattern(pluralCategory, out pattern))
             {
-                return FormatFallback(value, field);
+                return FormatFallback(ref ctx, value, field);
             }
         }
 
-        // Replace {0} with the absolute value - use optimized replacement
-        return ReplacePattern(pattern, absValue);
+        // Replace {0} with the absolute value, formatted as {n, number} in the formatter's locale
+        return ReplacePattern(pattern, NumberElement.FormatDefault(absValue, ref ctx));
     }
 
     /// <summary>
@@ -100,15 +100,13 @@ internal static class RelativeTimeMetadata
     /// Optimized to avoid allocation when possible.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string ReplacePattern(string pattern, double value)
+    private static string ReplacePattern(string pattern, string formattedNumber)
     {
         var placeholderIndex = pattern.IndexOf(Placeholder, StringComparison.Ordinal);
         if (placeholderIndex < 0)
         {
             return pattern;
         }
-
-        var formattedNumber = FormatNumber(value);
 
         // Use string.Concat for simple cases (most common)
         if (placeholderIndex == 0)
@@ -195,34 +193,23 @@ internal static class RelativeTimeMetadata
         return false;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string FormatNumber(double value)
-    {
-        // Format as integer if it's a whole number
-        var rounded = Math.Round(value);
-        if (Math.Abs(value - rounded) < IntegerTolerance)
-        {
-            return ((long)rounded).ToString();
-        }
-        return value.ToString(GeneralNumberFormat);
-    }
+    private static bool IsPast(double value) => double.IsNegative(value) && !double.IsNaN(value);
 
-    private static string FormatFallback(double value, string field)
+    private static string FormatFallback(ref FormatterContext ctx, double value, string field)
     {
-        var absValue = Math.Abs(value);
-        var formattedNumber = FormatNumber(absValue);
+        var formattedNumber = NumberElement.FormatDefault(Math.Abs(value), ref ctx);
 
-        if (value < 0)
+        if (IsPast(value))
         {
-            return string.Concat(formattedNumber, " ", field, " ago");
+            return FallbackPatterns.Past.Replace(Constants.PatternPlaceholders.First, formattedNumber).Replace(Constants.PatternPlaceholders.Second, field);
         }
         else if (value > 0)
         {
-            return string.Concat("in ", formattedNumber, " ", field);
+            return FallbackPatterns.Future.Replace(Constants.PatternPlaceholders.First, formattedNumber).Replace(Constants.PatternPlaceholders.Second, field);
         }
         else
         {
-            return string.Concat("this ", field);
+            return FallbackPatterns.Present.Replace(Constants.PatternPlaceholders.First, field);
         }
     }
 }

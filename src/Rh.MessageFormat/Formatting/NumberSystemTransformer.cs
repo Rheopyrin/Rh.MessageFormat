@@ -19,12 +19,16 @@ internal static class NumberSystemTransformer
     public static string Transform(string input, string digits)
     {
         if (string.IsNullOrEmpty(input) || string.IsNullOrEmpty(digits))
+        {
             return input;
+        }
 
         // Handle both simple (single char per digit) and complex (multi-char) numbering systems
         var digitChars = GetDigitChars(digits);
         if (digitChars == null || digitChars.Length != 10)
+        {
             return input;
+        }
 
         // Fast path: check if any Latin digits are present
         var hasDigits = false;
@@ -38,7 +42,9 @@ internal static class NumberSystemTransformer
         }
 
         if (!hasDigits)
+        {
             return input;
+        }
 
         // Check if we can use the fast path (all target digits are single chars)
         var allSingleChar = true;
@@ -91,7 +97,9 @@ internal static class NumberSystemTransformer
         foreach (var d in digitChars)
         {
             if (d.Length > maxDigitLen)
+            {
                 maxDigitLen = d.Length;
+            }
         }
         maxLen = input.Length * maxDigitLen;
 

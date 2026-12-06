@@ -27,6 +27,7 @@ public partial class LocaleDataCollector
         // Collect plural and ordinal rules (supplemental data - applies to all locales)
         var pluralRules = await CollectPluralRulesAsync(ct);
         var ordinalRules = await CollectOrdinalRulesAsync(ct);
+        var pluralRanges = await CollectPluralRangesAsync(ct);
 
         // Initialize locale data with rules
         foreach (var (locale, rules) in pluralRules)
@@ -47,6 +48,14 @@ public partial class LocaleDataCollector
                 result[locale] = data;
             }
             data.OrdinalRules = rules;
+        }
+
+        foreach (var (locale, ranges) in pluralRanges)
+        {
+            if (result.TryGetValue(locale, out var data))
+            {
+                data.PluralRanges = ranges;
+            }
         }
 
         // Collect per-locale data
@@ -79,13 +88,17 @@ public partial class LocaleDataCollector
     private IEnumerable<string> GetSupportedLocaleDirectories(string basePath)
     {
         if (!Directory.Exists(basePath))
+        {
             yield break;
+        }
 
         foreach (var dir in Directory.GetDirectories(basePath))
         {
             var localeName = Path.GetFileName(dir);
             if (LocaleFilter.IsSupported(localeName))
+            {
                 yield return dir;
+            }
         }
     }
 
@@ -103,7 +116,9 @@ public partial class LocaleDataCollector
     private static async Task<JsonDocument?> ReadJsonFileOptionalAsync(string path, CancellationToken ct)
     {
         if (!File.Exists(path))
+        {
             return null;
+        }
 
         await using var stream = File.OpenRead(path);
         return await JsonDocument.ParseAsync(stream, cancellationToken: ct);

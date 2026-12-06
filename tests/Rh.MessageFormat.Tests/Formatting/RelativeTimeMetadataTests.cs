@@ -235,7 +235,7 @@ public class RelativeTimeMetadataTests
 
         var result = formatter.FormatMessage("{value, relativeTime, day}", args);
 
-        Assert.Equal("in 1000 days", result);
+        Assert.Equal("in 1,000 days", result);
     }
 
     #endregion

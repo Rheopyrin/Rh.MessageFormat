@@ -18,7 +18,10 @@ public partial class LocaleDataCollector
             var unitsPath = Path.Combine(localeDir, _config.Paths.UnitsFile);
 
             using var doc = await ReadJsonFileOptionalAsync(unitsPath, ct);
-            if (doc == null) continue;
+            if (doc == null)
+            {
+                continue;
+            }
 
             var localeData = GetOrCreateLocaleData(locales, normalizedLocale);
 
@@ -40,13 +43,17 @@ public partial class LocaleDataCollector
     private void ProcessUnitWidth(JsonElement unitsObj, string width, LocaleData localeData)
     {
         if (!unitsObj.TryGetProperty(width, out var widthObj))
+        {
             return;
+        }
 
         foreach (var unitProperty in widthObj.EnumerateObject())
         {
             var unitId = unitProperty.Name;
-            if (unitId.StartsWith("per") || unitId.StartsWith("times") || unitId.StartsWith("power"))
+            if (!UnitCodeGenerator.IsSimpleUnit(unitId))
+            {
                 continue;
+            }
 
             if (!localeData.Units.TryGetValue(unitId, out var unitData))
             {
@@ -57,7 +64,9 @@ public partial class LocaleDataCollector
             var unitElement = unitProperty.Value;
 
             if (unitElement.TryGetProperty("displayName", out var displayName))
+            {
                 unitData.DisplayName ??= displayName.GetString();
+            }
 
             foreach (var count in new[] { "zero", "one", "two", "few", "many", "other" })
             {

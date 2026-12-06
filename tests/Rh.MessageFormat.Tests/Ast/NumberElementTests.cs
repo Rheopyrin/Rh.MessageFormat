@@ -30,8 +30,8 @@ public class NumberElementTests
 
         var result = _formatter.FormatMessage("{n, number, integer}", args);
 
-        // Integer style truncates to integer
-        Assert.Equal("1,234", result);
+        // Integer style rounds to the nearest integer
+        Assert.Equal("1,235", result);
     }
 
     [Fact]
@@ -41,8 +41,8 @@ public class NumberElementTests
 
         var result = _formatter.FormatMessage("{n, number, integer}", args);
 
-        // Integer style truncates (casts to long)
-        Assert.Equal("1,234", result);
+        // Integer style rounds (half-even), as in ICU
+        Assert.Equal("1,235", result);
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public class NumberElementTests
 
         var result = _formatter.FormatMessage("{n, number, integer}", args);
 
-        Assert.Equal("-1,234", result);
+        Assert.Equal("-1,235", result);
     }
 
     [Fact]

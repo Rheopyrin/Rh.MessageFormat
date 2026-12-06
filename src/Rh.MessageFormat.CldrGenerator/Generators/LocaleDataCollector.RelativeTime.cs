@@ -33,7 +33,10 @@ public partial class LocaleDataCollector
             var dateFieldsPath = Path.Combine(localeDir, _config.Paths.DateFieldsFile);
 
             using var doc = await ReadJsonFileOptionalAsync(dateFieldsPath, ct);
-            if (doc == null) continue;
+            if (doc == null)
+            {
+                continue;
+            }
 
             var localeData = GetOrCreateLocaleData(locales, normalizedLocale);
 
@@ -61,7 +64,9 @@ public partial class LocaleDataCollector
                 var fieldName = width == "long" ? baseField : $"{baseField}-{width}";
 
                 if (!fields.TryGetProperty(fieldName, out var fieldElement))
+                {
                     continue;
+                }
 
                 var key = $"{baseField}:{width}";
                 var data = new LocaleRelativeTimeData
@@ -72,7 +77,7 @@ public partial class LocaleDataCollector
                 };
 
                 // Collect relative types (-1, 0, 1)
-                foreach (var offset in new[] { -1, 0, 1 })
+                foreach (var offset in new[] { -2, -1, 0, 1, 2 })
                 {
                     var propName = $"relative-type-{offset}";
                     var value = GetStringProperty(fieldElement, propName);

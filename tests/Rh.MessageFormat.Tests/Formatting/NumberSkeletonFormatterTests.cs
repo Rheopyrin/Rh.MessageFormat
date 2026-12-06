@@ -96,7 +96,7 @@ public class NumberSkeletonFormatterTests
 
         var result = _formatter.FormatMessage("{n, number, ::engineering}", args);
 
-        Assert.Contains("E+", result);
+        Assert.Equal("12.345678E6", result);
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public class NumberSkeletonFormatterTests
 
         var result = _formatter.FormatMessage("{n, number, ::engineering}", args);
 
-        Assert.Equal("0", result);
+        Assert.Equal("0E0", result);
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public class NumberSkeletonFormatterTests
     [Fact]
     public void Percent_WholeNumber()
     {
-        var args = new Dictionary<string, object?> { { "n", 1 } };
+        var args = new Dictionary<string, object?> { { "n", 100 } };
 
         var result = _formatter.FormatMessage("{n, number, ::percent}", args);
 
@@ -283,7 +283,7 @@ public class NumberSkeletonFormatterTests
 
         var result = _formatter.FormatMessage("{n, number, ::percent}", args);
 
-        Assert.Contains("150", result);
+        Assert.Contains("1.5", result);
         Assert.Contains("%", result);
     }
 
@@ -292,7 +292,7 @@ public class NumberSkeletonFormatterTests
     {
         var args = new Dictionary<string, object?> { { "n", 0.1234 } };
 
-        var result = _formatter.FormatMessage("{n, number, ::percent .00}", args);
+        var result = _formatter.FormatMessage("{n, number, ::%x100 .00}", args);
 
         Assert.Contains("12.34", result);
         Assert.Contains("%", result);
@@ -428,8 +428,8 @@ public class NumberSkeletonFormatterTests
 
         var result = _formatter.FormatMessage("{n, number, ::sign-accounting}", args);
 
-        Assert.Contains("(", result);
-        Assert.Contains(")", result);
+        // As in ICU, parentheses come from the currency accounting pattern; plain numbers keep the minus sign
+        Assert.Equal("-100", result);
     }
 
     [Fact]
@@ -460,8 +460,8 @@ public class NumberSkeletonFormatterTests
 
         var result = _formatter.FormatMessage("{n, number, ::sign-accounting-always}", args);
 
-        Assert.Contains("(", result);
-        Assert.Contains(")", result);
+        // As in ICU, parentheses come from the currency accounting pattern; plain numbers keep the minus sign
+        Assert.Equal("-100", result);
     }
 
     [Fact]

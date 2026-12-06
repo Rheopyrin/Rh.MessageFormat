@@ -128,7 +128,10 @@ public class RuleGenerator
     private void WriteLine(StringBuilder builder, string value, int indent)
     {
         if (!string.IsNullOrEmpty(value))
+        {
             builder.Append(' ', indent + _innerIndent);
+        }
+
         builder.AppendLine(value);
     }
 }

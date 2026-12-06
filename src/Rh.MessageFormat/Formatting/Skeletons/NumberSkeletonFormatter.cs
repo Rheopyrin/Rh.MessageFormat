@@ -1,247 +1,368 @@
 using System;
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Text;
-using Rh.MessageFormat.Abstractions.Models;
-using Rh.MessageFormat.Ast;
+using Rh.MessageFormat.Abstractions.Interfaces;
 using Rh.MessageFormat.Ast.Elements;
-using Rh.MessageFormat.Exceptions;
 using Rh.MessageFormat.Formatting.Formatters;
+using Rh.MessageFormat.Formatting.Numbers;
 using Rh.MessageFormat.Pools;
 using static Rh.MessageFormat.Constants;
-using static Rh.MessageFormat.Constants.Numbers;
 
 namespace Rh.MessageFormat.Formatting.Skeletons;
 
 /// <summary>
-/// Formats numbers according to NumberFormatOptions.
+/// Formats numbers according to <see cref="NumberFormatOptions"/>, following ICU number formatting:
+/// rounding on the exact decimal value (half-even by default), the locale's CLDR percent, currency,
+/// accounting and compact patterns, and the locale's numbering system.
 /// </summary>
 internal static class NumberSkeletonFormatter
 {
+    private static readonly NumberPrecision SkeletonDefaultPrecision = new() { Kind = PrecisionKind.Fraction, MinFraction = 0, MaxFraction = 6 };
+    private static readonly NumberPrecision IntegerPrecision = new() { Kind = PrecisionKind.Fraction, MinFraction = 0, MaxFraction = 0 };
+    private static readonly NumberPrecision CurrencyPrecision = new() { Kind = PrecisionKind.CurrencyStandard };
+
+    private enum SignKind
+    {
+        None,
+        Minus,
+        Plus
+    }
+
     /// <summary>
     /// Formats a number according to the given skeleton options.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string Format(double value, NumberFormatOptions options, ref FormatterContext ctx)
     {
-        // Apply scale
-        var scaledValue = value * options.Scale;
+        return Format(DecimalQuantity.FromDouble(value), options, ref ctx);
+    }
 
-        // Apply percent/permille
-        if (options.IsPercent)
+    /// <summary>
+    /// Formats a number according to the given skeleton options. The quantity is rounded in place.
+    /// </summary>
+    public static string Format(DecimalQuantity quantity, NumberFormatOptions options, ref FormatterContext ctx)
+    {
+        return FormatToParts(quantity, options, ref ctx).ToString();
+    }
+
+    /// <summary>
+    /// Formats a number into its digits, affixes and unit, for number ranges. The quantity is rounded in place.
+    /// With <paramref name="approximately"/>, the locale's approximately sign goes where the sign goes ("~5", "~-5").
+    /// </summary>
+    public static NumberParts FormatToParts(DecimalQuantity quantity, NumberFormatOptions options, ref FormatterContext ctx,
+        bool approximately = false)
+    {
+        var approximatelySign = approximately ? GetApproximatelySign(ref ctx) : null;
+        if (options.Scale != null)
         {
-            scaledValue *= Multipliers.Percent;
-        }
-        else if (options.IsPermille)
-        {
-            scaledValue *= Multipliers.Permille;
+            quantity.Multiply(options.Scale);
         }
 
-        // Handle notation
+        if (quantity.IsSpecial)
+        {
+            return FormatStandard(quantity, options, ref ctx, approximatelySign);
+        }
+
         return options.Notation switch
         {
-            NumberNotation.Scientific => FormatScientific(scaledValue, options, ctx.Culture),
-            NumberNotation.Engineering => FormatEngineering(scaledValue, options, ctx.Culture),
-            NumberNotation.CompactShort => FormatCompact(scaledValue, options, ref ctx, isLong: false),
-            NumberNotation.CompactLong => FormatCompact(scaledValue, options, ref ctx, isLong: true),
-            _ => FormatStandard(scaledValue, options, ref ctx)
+            NumberNotation.Scientific => FormatScientific(quantity, options, ref ctx, engineering: false, approximatelySign),
+            NumberNotation.Engineering => FormatScientific(quantity, options, ref ctx, engineering: true, approximatelySign),
+            NumberNotation.CompactShort => FormatCompact(quantity, options, ref ctx, isLong: false, approximatelySign),
+            NumberNotation.CompactLong => FormatCompact(quantity, options, ref ctx, isLong: true, approximatelySign),
+            _ => FormatStandard(quantity, options, ref ctx, approximatelySign)
         };
     }
 
-    private static string FormatStandard(double value, NumberFormatOptions options, ref FormatterContext ctx)
+    private static string GetApproximatelySign(ref FormatterContext ctx)
     {
-        // Currency formatting lays out its own number format
-        if (!string.IsNullOrEmpty(options.CurrencyCode))
-        {
-            return ApplySignDisplay(FormatCurrency(value, options, ref ctx), value, options, ctx.Culture.NumberFormat);
-        }
-
-        var nfi = (NumberFormatInfo)ctx.Culture.NumberFormat.Clone();
-
-        // Apply precision settings
-        if (options.MinimumFractionDigits.HasValue)
-        {
-            nfi.NumberDecimalDigits = options.MinimumFractionDigits.Value;
-        }
-
-        // Apply grouping
-        if (!options.UseGrouping)
-        {
-            nfi.NumberGroupSeparator = Common.Empty;
-        }
-
-        string formatted;
-
-        // Unit formatting
-        if (!string.IsNullOrEmpty(options.Unit))
-        {
-            formatted = FormatUnit(value, options, nfi, ref ctx);
-        }
-        // Percent formatting (already scaled)
-        else if (options.IsPercent)
-        {
-            formatted = FormatPercent(value, options, nfi);
-        }
-        // Permille formatting (already scaled)
-        else if (options.IsPermille)
-        {
-            formatted = FormatPermille(value, options, nfi);
-        }
-        // Ordinal formatting
-        else if (options.IsOrdinal)
-        {
-            formatted = FormatOrdinal(value, options, nfi, ref ctx);
-        }
-        // Regular number formatting
-        else
-        {
-            formatted = FormatNumber(value, options, nfi);
-        }
-
-        // Apply sign display
-        return ApplySignDisplay(formatted, value, options, nfi);
+        return TryGetLocalePattern(ref ctx, static d => d.ApproximatelySign, out var sign)
+            ? sign
+            : Constants.Numbers.Symbols.Approximately;
     }
 
-    private static string FormatNumber(double value, NumberFormatOptions options, NumberFormatInfo nfi)
+    #region Notations
+
+    private static NumberParts FormatStandard(DecimalQuantity q, NumberFormatOptions o, ref FormatterContext ctx, string? approximatelySign)
     {
-        var format = BuildFormatString(options);
-        return value.ToString(format, nfi);
+        // Ordinals keep their digits together unless the skeleton asks for grouping ("1000th")
+        var grouping = o.IsOrdinal && o.Grouping == GroupingStrategy.Auto ? GroupingStrategy.Off : o.Grouping;
+        var symbols = new NumberSymbols(ctx.Culture.NumberFormat, IsCurrency(o), grouping);
+        var minFraction = ApplyPrecision(q, o, ref ctx);
+        ApplyIntegerWidth(q, o);
+
+        var body = TransformDigits(RenderDigits(q, o, minFraction, in symbols), o, ref ctx);
+        return Finish(q, body, minFraction, o, ref ctx, in symbols, currencyLayout: null, approximatelySign);
     }
 
-    private static string FormatPercent(double value, NumberFormatOptions options, NumberFormatInfo nfi)
+    /// <summary>
+    /// Scientific (1.2345E4) and engineering (12.345E3) notation: the mantissa is rounded with the
+    /// skeleton's precision (6 fraction digits by default).
+    /// </summary>
+    private static NumberParts FormatScientific(DecimalQuantity q, NumberFormatOptions o, ref FormatterContext ctx, bool engineering,
+        string? approximatelySign)
     {
-        // Value is already multiplied by 100
-        var format = BuildFormatString(options);
-        return value.ToString(format, nfi) + Symbols.PercentSymbol;
-    }
+        var symbols = new NumberSymbols(ctx.Culture.NumberFormat, IsCurrency(o), o.Grouping);
 
-    private static string FormatPermille(double value, NumberFormatOptions options, NumberFormatInfo nfi)
-    {
-        // Value is already multiplied by 1000
-        var format = BuildFormatString(options);
-        return value.ToString(format, nfi) + Symbols.Permille;
-    }
-
-    private static string FormatOrdinal(double value, NumberFormatOptions options, NumberFormatInfo nfi, ref FormatterContext ctx)
-    {
-        // Format the number part (typically as integer)
-        var intValue = (long)Math.Round(value);
-        var formattedNumber = intValue.ToString(nfi);
-
-        // Get ordinal category from locale rules based on rounded value
-        var ordinalCategory = ctx.GetOrdinalForm(Math.Abs(intValue));
-
-        // Get locale-specific ordinal suffix from CLDR data
-        var suffix = GetOrdinalSuffix(ordinalCategory, ref ctx);
-
-        return formattedNumber + suffix;
-    }
-
-    private static string GetOrdinalSuffix(string ordinalCategory, ref FormatterContext ctx)
-    {
-        // Try to get ordinal suffix from CLDR data
-        if (ctx.CldrDataProvider.TryGetLocaleData(ctx.Locale, out var localeData) && localeData != null)
+        var exponent = 0;
+        if (!q.IsZero)
         {
-            if (localeData.TryGetOrdinalSuffix(ordinalCategory, out var suffix) && suffix != null)
-            {
-                return suffix;
-            }
-            // If category not found, try "other" as fallback
-            if (ordinalCategory != "other" && localeData.TryGetOrdinalSuffix("other", out suffix) && suffix != null)
-            {
-                return suffix;
-            }
+            exponent = engineering ? FloorDiv(q.Magnitude, 3) * 3 : q.Magnitude;
+            q.MultiplyByPowerOfTen(-exponent);
         }
 
-        // If no CLDR data available, fall back to locale data from fallback locale
-        if (ctx.FallbackLocale != null && ctx.CldrDataProvider.TryGetLocaleData(ctx.FallbackLocale, out var fallbackData) && fallbackData != null)
+        var minFraction = ApplyPrecision(q, o, ref ctx);
+
+        // Rounding may carry into the next power (9.9999999 -> 10)
+        var limit = engineering ? 3 : 1;
+        if (!q.IsZero && q.Magnitude >= limit)
         {
-            if (fallbackData.TryGetOrdinalSuffix(ordinalCategory, out var suffix) && suffix != null)
-            {
-                return suffix;
-            }
-            if (ordinalCategory != "other" && fallbackData.TryGetOrdinalSuffix("other", out suffix) && suffix != null)
-            {
-                return suffix;
-            }
+            var shift = engineering ? 3 : 1;
+            q.MultiplyByPowerOfTen(-shift);
+            exponent += shift;
+            minFraction = ApplyPrecision(q, o, ref ctx);
         }
 
-        // Final fallback: English ordinal suffixes
-        return ordinalCategory switch
-        {
-            "one" => "st",
-            "two" => "nd",
-            "few" => "rd",
-            _ => "th"
-        };
-    }
-
-    private static string FormatCurrency(double value, NumberFormatOptions options, ref FormatterContext ctx)
-    {
+        var sb = StringBuilderPool.Get();
         try
         {
-            var currencyCode = options.CurrencyCode!;
-            var cultureFormat = ctx.Culture.NumberFormat;
+            AppendDigits(sb, q, o.MinimumIntegerDigits, o.MaximumIntegerDigits, minFraction, o.DecimalAlways, in symbols);
+            sb.Append('E');
 
-            // Fraction digits: the skeleton's precision when given, otherwise the currency's own
-            // digits from CLDR (USD 2, JPY 0, KWD 3), otherwise the culture's currency digits
-            var currencyDigits = ctx.CldrDataProvider.TryGetCurrencyFractionDigits(currencyCode, out var cldrDigits)
-                ? cldrDigits
-                : cultureFormat.CurrencyDecimalDigits;
-            var minFraction = options.MinimumFractionDigits ?? currencyDigits;
-            var maxFraction = Math.Max(options.MaximumFractionDigits ?? minFraction, minFraction);
-            var minInteger = options.MinimumIntegerDigits ?? 1;
-
-            // Format the absolute number with the culture's currency separators
-            // (the format string has no grouping when grouping is off)
-            var nfi = GetCurrencyNumberFormat(cultureFormat);
-
-            var format = BuildFormatString(minInteger, options.UseGrouping, minFraction, maxFraction);
-            var absValue = Math.Abs(value);
-            var formattedNumber = absValue.ToString(format, nfi);
-            var isNegative = ShowsNegativeCurrencyForm(value, options.SignDisplay);
-
-            if (options.CurrencyDisplay == CurrencyDisplay.Name)
+            if (exponent < 0)
             {
-                return FormatCurrencyLongName(absValue, formattedNumber, isNegative, format, currencyCode, nfi, ref ctx);
+                sb.Append(symbols.Minus);
+            }
+            else if (o.ExponentSignDisplay == SignDisplay.Always ||
+                     (o.ExponentSignDisplay == SignDisplay.ExceptZero && exponent > 0))
+            {
+                sb.Append(symbols.Plus);
             }
 
-            var symbol = options.CurrencyDisplay switch
-            {
-                CurrencyDisplay.Code => currencyCode.ToUpperInvariant(),
-                CurrencyDisplay.NarrowSymbol => CurrencyMetadata.GetNarrowSymbol(ref ctx, currencyCode),
-                _ => CurrencyMetadata.GetSymbol(ref ctx, currencyCode)
-            };
+            var digits = Math.Abs(exponent).ToString(CultureInfo.InvariantCulture);
+            sb.Append('0', Math.Max(o.MinExponentDigits - digits.Length, 0));
+            sb.Append(digits);
 
-            var layout = GetCurrencyPatternLayout(ref ctx);
-            return layout != null
-                ? ApplyCldrCurrencyPattern(layout, formattedNumber, symbol, isNegative, cultureFormat.NegativeSign)
-                : ApplyCurrencyPattern(formattedNumber, symbol, isNegative, cultureFormat);
+            var body = TransformDigits(sb.ToString(), o, ref ctx);
+            return Finish(q, body, minFraction, o, ref ctx, in symbols, currencyLayout: null, approximatelySign, hasExponent: true);
         }
-        catch (Exception ex)
+        finally
         {
-            throw new MessageFormatterException($"Failed to format currency '{options.CurrencyCode}'", ex);
+            StringBuilderPool.Return(sb);
         }
     }
 
     /// <summary>
-    /// Whether to lay out the negative form of the currency pattern. That form carries the minus sign
-    /// itself, possibly mid-pattern (de-CH "CHF-12.50"), so sign options that hide the minus select the
-    /// positive form; <see cref="ApplySignDisplay"/> then adds "+" or parentheses.
-    /// Negative zero keeps its sign, as in ICU ("-$0.00").
+    /// Compact notation with the locale's CLDR patterns ("1.2K", "1,2 Mio.", "1.2 thousand", "$1.2K").
+    /// Without a precision stem the number keeps two significant digits below 100 and is rounded to an integer above.
     /// </summary>
-    private static bool ShowsNegativeCurrencyForm(double value, SignDisplay signDisplay)
+    private static NumberParts FormatCompact(DecimalQuantity q, NumberFormatOptions o, ref FormatterContext ctx, bool isLong,
+        string? approximatelySign)
     {
-        if (!double.IsNegative(value) || double.IsNaN(value))
-            return false;
+        var currencySymbolStyle = IsCurrency(o) && o.CurrencyDisplay != CurrencyDisplay.Name;
+        var grouping = o.Grouping == GroupingStrategy.Auto ? GroupingStrategy.Min2 : o.Grouping;
+        var symbols = new NumberSymbols(ctx.Culture.NumberFormat, IsCurrency(o), grouping);
 
-        return signDisplay switch
+        string? currencySymbol = null;
+        char type;
+        if (currencySymbolStyle)
         {
-            SignDisplay.Never or SignDisplay.Accounting or SignDisplay.AccountingAlways or SignDisplay.AccountingExceptZero => false,
-            SignDisplay.ExceptZero => value != 0,
-            _ => true
+            currencySymbol = GetCurrencySymbol(o, ref ctx);
+            type = currencySymbol.Length > 0 && NeedsCurrencySpacing(currencySymbol[currencySymbol.Length - 1]) ? 'a' : 'c';
+        }
+        else
+        {
+            type = isLong ? 'l' : 's';
+        }
+
+        var magnitude = q.IsZero ? 0 : q.Magnitude;
+        var multiplier = GetCompactMultiplier(ref ctx, ref type, magnitude);
+        q.MultiplyByPowerOfTen(multiplier);
+        var minFraction = ApplyCompactPrecision(q, o, ref ctx);
+
+        // Rounding may carry into the next magnitude (999,999 -> "1M", not "1000K")
+        if (!q.IsZero && q.Magnitude != magnitude + multiplier)
+        {
+            var next = GetCompactMultiplier(ref ctx, ref type, magnitude + 1);
+            if (next != multiplier)
+            {
+                q.MultiplyByPowerOfTen(next - multiplier);
+                minFraction = ApplyCompactPrecision(q, o, ref ctx);
+                multiplier = next;
+            }
+        }
+
+        var patternMagnitude = q.IsZero ? 0 : q.Magnitude - multiplier;
+        AffixLayout? layout = null;
+        if (multiplier != 0)
+        {
+            var category = ctx.GetPluralForm(q.ToPluralOperands(minFraction));
+            if (TryGetCompactPattern(ref ctx, type, Math.Min(patternMagnitude, MaxCompactPower), category, out var pattern))
+            {
+                layout = GetLayout(pattern);
+            }
+        }
+
+        var body = TransformDigits(RenderDigits(q, o, minFraction, in symbols), o, ref ctx);
+
+        var compactPrefix = string.Empty;
+        var compactSuffix = string.Empty;
+        if (layout != null && !currencySymbolStyle)
+        {
+            // "1.2" -> "1.2K"; the sign is added around it as for a plain number
+            GetAffixes(layout, SignKind.None, in symbols, currencySymbol: null, permille: false, approximatelySign: null,
+                out compactPrefix, out compactSuffix);
+            layout = null;
+        }
+
+        return Finish(q, body, minFraction, o, ref ctx, in symbols, currencyLayout: layout, approximatelySign,
+            compactPrefix: compactPrefix, compactSuffix: compactSuffix);
+    }
+
+    #endregion
+
+    #region Units, percent, currency and sign
+
+    /// <summary>
+    /// Adds the sign and the unit, percent or currency around the formatted digits. The compact
+    /// affixes of a number without a currency symbol go inside the sign and the percent sign.
+    /// </summary>
+    private static NumberParts Finish(DecimalQuantity q, string body, int minFraction, NumberFormatOptions o,
+        ref FormatterContext ctx, in NumberSymbols symbols, AffixLayout? currencyLayout, string? approximatelySign,
+        string compactPrefix = "", string compactSuffix = "", bool hasExponent = false)
+    {
+        var sign = ResolveSign(q, o.SignDisplay);
+
+        if (HasLongNameOuter(o))
+        {
+            // The plural form follows the number as displayed ("1.0 meters")
+            var category = PluralHelper.GetPluralCategory(ref ctx, q.ToPluralOperands(minFraction));
+            return new NumberParts(body, hasExponent, SignPrefix(sign, in symbols, approximatelySign, compactPrefix), compactSuffix,
+                GetOuterPattern(o, category, ref ctx), outerShareable: true, category);
+        }
+
+        if (IsCurrency(o) && !o.UnitHidden)
+        {
+            var symbol = GetCurrencySymbol(o, ref ctx);
+            var layout = currencyLayout ?? GetCurrencyLayout(ref ctx, IsAccounting(o.SignDisplay));
+            GetAffixes(layout, sign, in symbols, symbol, permille: false, approximatelySign, out var currencyPrefix, out var currencySuffix);
+            return new NumberParts(body, hasExponent, currencyPrefix, currencySuffix, outer: null, outerShareable: false, pluralCategory: null);
+        }
+
+        if (o.IsPercent || o.IsPermille)
+        {
+            GetAffixes(GetPercentLayout(ref ctx), sign, in symbols, currencySymbol: null, permille: o.IsPermille,
+                approximatelySign, out var percentPrefix, out var percentSuffix);
+            return new NumberParts(body, hasExponent, string.Concat(percentPrefix, compactPrefix),
+                string.Concat(compactSuffix, percentSuffix), outer: null, outerShareable: false, pluralCategory: null);
+        }
+
+        var prefix = SignPrefix(sign, in symbols, approximatelySign, compactPrefix);
+        if (o.IsOrdinal)
+        {
+            var category = ctx.GetOrdinalForm(q.ToPluralOperands(minFraction));
+            var suffix = GetOrdinalSuffix(category, ref ctx);
+            return new NumberParts(body, hasExponent, prefix, compactSuffix,
+                string.Concat(PatternPlaceholders.First, suffix), outerShareable: false, pluralCategory: null);
+        }
+
+        return new NumberParts(body, hasExponent, prefix, compactSuffix, outer: null, outerShareable: false, pluralCategory: null);
+    }
+
+    /// <summary>
+    /// True when the number is written inside a unit or currency long name pattern ("{0} km", "{0} US dollars").
+    /// </summary>
+    private static bool HasLongNameOuter(NumberFormatOptions o)
+    {
+        if (o.UnitHidden)
+        {
+            return false;
+        }
+
+        return !string.IsNullOrEmpty(o.Unit) || !string.IsNullOrEmpty(o.PerUnit) ||
+               (IsCurrency(o) && o.CurrencyDisplay == CurrencyDisplay.Name);
+    }
+
+    /// <summary>
+    /// The unit or currency long name pattern of the given plural category, with "{0}" for the number,
+    /// or null when the options have none. Number ranges use it for the plural form of the whole range.
+    /// </summary>
+    internal static string? GetOuterPattern(NumberFormatOptions o, string category, ref FormatterContext ctx)
+    {
+        if (!HasLongNameOuter(o))
+        {
+            return null;
+        }
+
+        return !string.IsNullOrEmpty(o.Unit) || !string.IsNullOrEmpty(o.PerUnit)
+            ? FormatUnit(PatternPlaceholders.First, category, o, ref ctx)
+            : FormatCurrencyLongName(PatternPlaceholders.First, category, o.CurrencyCode!, ref ctx);
+    }
+
+    private static string SignPrefix(SignKind sign, in NumberSymbols symbols, string? approximatelySign, string compactPrefix)
+    {
+        var signText = sign switch
+        {
+            SignKind.Minus => symbols.Minus,
+            SignKind.Plus => symbols.Plus,
+            _ => string.Empty
         };
+
+        return approximatelySign == null && signText.Length == 0
+            ? compactPrefix
+            : string.Concat(approximatelySign, signText, compactPrefix);
+    }
+
+    /// <summary>
+    /// The sign to show, decided on the rounded number: <c>sign-except-zero</c> shows no sign for a number
+    /// that rounds to zero, and <c>sign-always</c> shows "+0".
+    /// </summary>
+    private static SignKind ResolveSign(DecimalQuantity q, SignDisplay display)
+    {
+        var negative = q.IsNegative && !q.IsNaN;
+        var zero = q.IsZero || q.IsNaN;
+
+        return display switch
+        {
+            SignDisplay.Always or SignDisplay.AccountingAlways => negative ? SignKind.Minus : SignKind.Plus,
+            SignDisplay.Never => SignKind.None,
+            SignDisplay.ExceptZero or SignDisplay.AccountingExceptZero => zero ? SignKind.None : negative ? SignKind.Minus : SignKind.Plus,
+            SignDisplay.Negative or SignDisplay.AccountingNegative => negative && !zero ? SignKind.Minus : SignKind.None,
+            _ => negative ? SignKind.Minus : SignKind.None
+        };
+    }
+
+    private static bool IsAccounting(SignDisplay display)
+    {
+        return display is SignDisplay.Accounting or SignDisplay.AccountingAlways
+            or SignDisplay.AccountingExceptZero or SignDisplay.AccountingNegative;
+    }
+
+    private static bool IsCurrency(NumberFormatOptions o) => !string.IsNullOrEmpty(o.CurrencyCode);
+
+    private static string FormatUnit(string number, string category, NumberFormatOptions o, ref FormatterContext ctx)
+    {
+        var width = o.UnitDisplay switch
+        {
+            UnitDisplay.Long => Styles.Long,
+            UnitDisplay.Narrow => Styles.Narrow,
+            _ => Styles.Short
+        };
+
+        var unit = o.Unit == null ? null : o.ResolvedUnit ??= UnitMetadata.ResolveUnitId(ref ctx, o.Unit);
+        if (!string.IsNullOrEmpty(o.PerUnit))
+        {
+            var perUnit = o.ResolvedPerUnit ??= UnitMetadata.ResolveUnitId(ref ctx, o.PerUnit!);
+            return UnitMetadata.FormatPerUnitForCategory(ref ctx, number, unit, perUnit, width, category);
+        }
+
+        var unitString = UnitMetadata.GetUnitStringForCategory(ref ctx, unit!, width, category);
+
+        if (!string.IsNullOrEmpty(unitString) && unitString.Contains(List.Placeholders.First))
+        {
+            return unitString.Replace(List.Placeholders.First, number);
+        }
+
+        return $"{number} {(string.IsNullOrEmpty(unitString) ? o.Unit : unitString)}";
     }
 
     /// <summary>
@@ -249,50 +370,441 @@ internal static class NumberSkeletonFormatter
     /// CLDR <c>unitPattern-count-*</c>, e.g. "{0} {1}" -> "1.00 US dollars".
     /// The plural form is selected from the formatted number, so its visible fraction digits count.
     /// </summary>
-    private static string FormatCurrencyLongName(double absValue, string formattedNumber, bool isNegative, string format,
-        string currencyCode, NumberFormatInfo nfi, ref FormatterContext ctx)
+    private static string FormatCurrencyLongName(string number, string category, string currencyCode, ref FormatterContext ctx)
     {
-        var category = PluralHelper.GetPluralCategory(ref ctx, GetPluralOperands(absValue, format));
         var displayName = CurrencyMetadata.GetDisplayName(ref ctx, currencyCode, category);
         var pattern = CurrencyMetadata.GetUnitPattern(ref ctx, category);
-
-        var number = isNegative ? nfi.NegativeSign + formattedNumber : formattedNumber;
 
         return pattern
             .Replace(List.Placeholders.First, number)
             .Replace(List.Placeholders.Second, displayName);
     }
 
+    private static string GetCurrencySymbol(NumberFormatOptions o, ref FormatterContext ctx)
+    {
+        var code = o.CurrencyCode!;
+        return o.CurrencyDisplay switch
+        {
+            CurrencyDisplay.Code => code,
+            CurrencyDisplay.NarrowSymbol => CurrencyMetadata.GetNarrowSymbol(ref ctx, code),
+            _ => CurrencyMetadata.GetSymbol(ref ctx, code)
+        };
+    }
+
+    private static string GetOrdinalSuffix(string ordinalCategory, ref FormatterContext ctx)
+    {
+        if (TryGetOrdinalSuffix(ctx.CldrDataProvider, ctx.Locale, ordinalCategory, out var suffix) ||
+            (ctx.FallbackLocale != null && TryGetOrdinalSuffix(ctx.CldrDataProvider, ctx.FallbackLocale, ordinalCategory, out suffix)))
+        {
+            return suffix;
+        }
+
+        // Final fallback: English ordinal suffixes
+        return ordinalCategory switch
+        {
+            Plurals.One => Constants.Numbers.EnglishOrdinalSuffixes.One,
+            Plurals.Two => Constants.Numbers.EnglishOrdinalSuffixes.Two,
+            Plurals.Few => Constants.Numbers.EnglishOrdinalSuffixes.Few,
+            _ => Constants.Numbers.EnglishOrdinalSuffixes.Other
+        };
+    }
+
+    private static bool TryGetOrdinalSuffix(ICldrDataProvider provider, string locale, string category, out string suffix)
+    {
+        if (provider.TryGetLocaleData(locale, out var data) && data != null)
+        {
+            if (data.TryGetOrdinalSuffix(category, out suffix) && suffix != null)
+            {
+                return true;
+            }
+
+            if (category != Plurals.Other && data.TryGetOrdinalSuffix(Plurals.Other, out suffix) && suffix != null)
+            {
+                return true;
+            }
+        }
+
+        suffix = string.Empty;
+        return false;
+    }
+
+    #endregion
+
+    #region Rounding
+
     /// <summary>
-    /// Placeholder for the currency symbol while laying out the culture's currency pattern.
-    /// A private-use character that cannot occur in formatted output.
+    /// Rounds the quantity with the skeleton's precision and returns the minimum number of fraction digits to show.
+    /// Without a precision stem, currencies use their CLDR digits, ordinals round to an integer and other
+    /// numbers keep up to 6 fraction digits.
     /// </summary>
-    private const char CurrencySymbolPlaceholder = '\uE000';
+    private static int ApplyPrecision(DecimalQuantity q, NumberFormatOptions o, ref FormatterContext ctx)
+    {
+        var precision = o.Precision.Kind != PrecisionKind.Default ? o.Precision
+            : IsCurrency(o) ? CurrencyPrecision
+            : o.IsOrdinal ? IntegerPrecision
+            : SkeletonDefaultPrecision;
+
+        return ApplyPrecision(q, precision, o.RoundingMode, o.CurrencyCode, ref ctx);
+    }
+
+    internal static int ApplyPrecision(DecimalQuantity q, NumberPrecision p, RoundingMode mode, string? currencyCode, ref FormatterContext ctx)
+    {
+        if (q.IsSpecial)
+        {
+            return 0;
+        }
+
+        int minFraction;
+        switch (p.Kind)
+        {
+            case PrecisionKind.Unlimited:
+                minFraction = p.MinFraction;
+                break;
+
+            case PrecisionKind.Significant:
+                minFraction = RoundSignificant(q, p.MinSignificant, p.MaxSignificant, mode);
+                break;
+
+            case PrecisionKind.FractionSignificant:
+            {
+                var fractionMagnitude = p.MaxFraction >= 0 ? -p.MaxFraction : int.MinValue;
+                var significantMagnitude = q.IsZero ? int.MinValue : q.Magnitude - p.MaxSignificant + 1;
+                var magnitude = p.Relaxed
+                    ? Math.Min(fractionMagnitude, significantMagnitude)
+                    : Math.Max(fractionMagnitude, significantMagnitude);
+                if (magnitude != int.MinValue)
+                {
+                    q.RoundToMagnitude(magnitude, mode);
+                }
+                minFraction = p.MinFraction;
+                break;
+            }
+
+            case PrecisionKind.Increment:
+                q.RoundToIncrement(p.Increment!, mode);
+                minFraction = p.MinFraction;
+                break;
+
+            case PrecisionKind.CurrencyStandard:
+            case PrecisionKind.CurrencyCash:
+                minFraction = RoundCurrency(q, currencyCode, p.Kind == PrecisionKind.CurrencyCash, mode, ref ctx);
+                break;
+
+            default:
+                if (p.MaxFraction >= 0)
+                {
+                    q.RoundToMagnitude(-p.MaxFraction, mode);
+                }
+                minFraction = p.MinFraction;
+                break;
+        }
+
+        if (p.HideIfWhole && q.IsInteger)
+        {
+            minFraction = 0;
+        }
+
+        return minFraction;
+    }
+
+    private static int RoundSignificant(DecimalQuantity q, int minSignificant, int maxSignificant, RoundingMode mode)
+    {
+        if (!q.IsZero && maxSignificant > 0)
+        {
+            q.RoundToMagnitude(q.Magnitude - maxSignificant + 1, mode);
+        }
+
+        // Zero counts as one integer digit: 0 with @@@ is "0.00"
+        var magnitude = q.IsZero ? 0 : q.Magnitude;
+        return Math.Max(0, minSignificant - magnitude - 1);
+    }
+
+    /// <summary>
+    /// Rounds to the currency's CLDR digits (USD 2, JPY 0), or for cash to its cash digits and
+    /// rounding increment (CHF 0.05).
+    /// </summary>
+    private static int RoundCurrency(DecimalQuantity q, string? currencyCode, bool cash, RoundingMode mode, ref FormatterContext ctx)
+    {
+        var provider = ctx.CldrDataProvider;
+        var digits = ctx.Culture.NumberFormat.CurrencyDecimalDigits;
+        var increment = 0;
+
+        if (!string.IsNullOrEmpty(currencyCode))
+        {
+            if (cash && provider.TryGetCurrencyCashRounding(currencyCode!, out var cashDigits, out var cashIncrement))
+            {
+                digits = cashDigits;
+                increment = cashIncrement;
+            }
+            else if (provider.TryGetCurrencyFractionDigits(currencyCode!, out var cldrDigits))
+            {
+                digits = cldrDigits;
+            }
+        }
+
+        if (increment > 1)
+        {
+            var step = DecimalQuantity.FromLong(increment);
+            step.MultiplyByPowerOfTen(-digits);
+            q.RoundToIncrement(step, mode);
+        }
+        else
+        {
+            q.RoundToMagnitude(-digits, mode);
+        }
+
+        return digits;
+    }
+
+    private static int ApplyCompactPrecision(DecimalQuantity q, NumberFormatOptions o, ref FormatterContext ctx)
+    {
+        if (o.Precision.Kind != PrecisionKind.Default)
+        {
+            return ApplyPrecision(q, o.Precision, o.RoundingMode, o.CurrencyCode, ref ctx);
+        }
+
+        // ICU: round to an integer, but keep at least two significant digits
+        if (!q.IsZero)
+        {
+            q.RoundToMagnitude(Math.Min(0, q.Magnitude - 1), o.RoundingMode);
+        }
+
+        return 0;
+    }
+
+    private static void ApplyIntegerWidth(DecimalQuantity q, NumberFormatOptions o)
+    {
+        if (o.MaximumIntegerDigits >= 0)
+        {
+            q.TruncateAtOrAbove(o.MaximumIntegerDigits);
+        }
+    }
+
+    private static int FloorDiv(int value, int divisor)
+    {
+        var quotient = value / divisor;
+        return value % divisor != 0 && value < 0 ? quotient - 1 : quotient;
+    }
+
+    #endregion
+
+    #region Digits
+
+    /// <summary>
+    /// Separators of the culture used to write the digits.
+    /// </summary>
+    private readonly struct NumberSymbols
+    {
+        public readonly string Decimal;
+        public readonly string Group;
+        public readonly string Minus;
+        public readonly string Plus;
+        public readonly string Percent;
+        public readonly string Permille;
+        public readonly string NaN;
+        public readonly int PrimaryGroup;
+        public readonly int SecondaryGroup;
+        public readonly GroupingStrategy Grouping;
+
+        public NumberSymbols(NumberFormatInfo nfi, bool currency, GroupingStrategy grouping)
+        {
+            Decimal = currency ? nfi.CurrencyDecimalSeparator : nfi.NumberDecimalSeparator;
+            Group = currency ? nfi.CurrencyGroupSeparator : nfi.NumberGroupSeparator;
+            Minus = nfi.NegativeSign;
+            Plus = nfi.PositiveSign;
+            Percent = nfi.PercentSymbol;
+            Permille = nfi.PerMilleSymbol;
+            NaN = nfi.NaNSymbol;
+            Grouping = grouping;
+
+            var sizes = currency ? nfi.CurrencyGroupSizes : nfi.NumberGroupSizes;
+            if (grouping == GroupingStrategy.Thousands)
+            {
+                PrimaryGroup = 3;
+                SecondaryGroup = 3;
+            }
+            else
+            {
+                PrimaryGroup = sizes.Length > 0 ? sizes[0] : 3;
+                SecondaryGroup = sizes.Length > 1 ? sizes[1] : PrimaryGroup;
+            }
+        }
+    }
+
+    private static string RenderDigits(DecimalQuantity q, NumberFormatOptions o, int minFraction, in NumberSymbols symbols)
+    {
+        if (q.IsNaN)
+        {
+            return symbols.NaN;
+        }
+
+        if (q.IsInfinity)
+        {
+            return Constants.Numbers.Special.InfinitySign;
+        }
+
+        var sb = StringBuilderPool.Get();
+        try
+        {
+            AppendDigits(sb, q, o.MinimumIntegerDigits, o.MaximumIntegerDigits, minFraction, o.DecimalAlways, in symbols);
+            return sb.ToString();
+        }
+        finally
+        {
+            StringBuilderPool.Return(sb);
+        }
+    }
+
+    private static void AppendDigits(StringBuilder sb, DecimalQuantity q, int minInteger, int maxInteger, int minFraction,
+        bool decimalAlways, in NumberSymbols symbols)
+    {
+        var integerDigits = Math.Max(minInteger, q.IsZero || q.Magnitude < 0 ? 0 : q.Magnitude + 1);
+        if (maxInteger >= 0)
+        {
+            integerDigits = Math.Min(integerDigits, maxInteger);
+        }
+
+        var fractionDigits = Math.Max(minFraction, q.IsInteger ? 0 : -q.LowestPower);
+
+        var primary = symbols.PrimaryGroup;
+        var secondary = symbols.SecondaryGroup;
+        var grouping = primary > 0 && symbols.Group.Length > 0 && symbols.Grouping switch
+        {
+            GroupingStrategy.Off => false,
+            GroupingStrategy.Min2 => integerDigits >= primary + 2,
+            _ => integerDigits > primary
+        };
+
+        for (var power = integerDigits - 1; power >= 0; power--)
+        {
+            sb.Append((char)('0' + q.GetDigit(power)));
+
+            if (grouping && power > 0 &&
+                (power == primary || (secondary > 0 && power > primary && (power - primary) % secondary == 0)))
+            {
+                sb.Append(symbols.Group);
+            }
+        }
+
+        if (fractionDigits > 0 || decimalAlways)
+        {
+            if (integerDigits == 0 && fractionDigits == 0)
+            {
+                sb.Append('0');
+            }
+
+            sb.Append(symbols.Decimal);
+        }
+
+        for (var power = -1; power >= -fractionDigits; power--)
+        {
+            sb.Append((char)('0' + q.GetDigit(power)));
+        }
+
+        if (integerDigits == 0 && fractionDigits == 0 && !decimalAlways)
+        {
+            sb.Append('0');
+        }
+    }
+
+    /// <summary>
+    /// Writes the digits in the skeleton's numbering system, or the locale's default one (fa: ۱۲۳).
+    /// </summary>
+    private static string TransformDigits(string digits, NumberFormatOptions o, ref FormatterContext ctx)
+    {
+        return o.NumberingSystem switch
+        {
+            null => ctx.TransformDigits(digits),
+            NumberingSystems.Latin => digits,
+            var system => ctx.TransformDigits(digits, system)
+        };
+    }
+
+    #endregion
+
+    #region Patterns
+
+    /// <summary>
+    /// A CLDR number pattern split into the text around its number part. Quotes are resolved and the
+    /// special characters (¤ - + % ‰) are stored as placeholders.
+    /// </summary>
+    private sealed class AffixLayout
+    {
+        public string PositivePrefix = string.Empty;
+        public string PositiveSuffix = string.Empty;
+
+        /// <summary>Null when the pattern has no explicit negative subpattern.</summary>
+        public string? NegativePrefix;
+        public string? NegativeSuffix;
+
+        /// <summary>True when the negative subpattern shows a minus sign (and not, say, parentheses).</summary>
+        public bool NegativeHasMinus;
+    }
+
+    private const char CurrencyPlaceholder = '';
+    private const char MinusPlaceholder = '';
+    private const char PercentPlaceholder = '';
+    private const char PermillePlaceholder = '';
+    private const char PlusPlaceholder = '';
+    private const char CurrencySign = '¤';
 
     /// <summary>
     /// Non-breaking space that CLDR currency spacing inserts between a digit and a currency
     /// symbol that ends (or starts) with a letter, e.g. "USD 1.00".
     /// </summary>
-    private const char CurrencySpacing = '\u00A0';
+    private const char CurrencySpacing = ' ';
+
+    private const int MaxCompactPower = 14;
+
+    private const string DefaultPercentPattern = "#,##0%";
 
     /// <summary>
-    /// Gets the locale's standard CLDR currency pattern (e.g. "¤#,##0.00" or "#,##0.00\u00A0¤"),
-    /// from the exact locale or its base language.
+    /// Parsed patterns, keyed by the pattern string. The keys come from the locale data, not from
+    /// user input, and locales share a few hundred distinct patterns, so the cache stays small.
     /// </summary>
-    private static bool TryGetCldrCurrencyPattern(ref FormatterContext ctx, out string pattern)
+    private static readonly ConcurrentDictionary<string, AffixLayout> Layouts = new(StringComparer.Ordinal);
+
+    private static AffixLayout GetLayout(string pattern)
+    {
+        return Layouts.GetOrAdd(pattern, static p => ParsePattern(p));
+    }
+
+    private static AffixLayout GetPercentLayout(ref FormatterContext ctx)
+    {
+        return GetLayout(TryGetLocalePattern(ref ctx, static d => d.PercentPattern, out var pattern) ? pattern : DefaultPercentPattern);
+    }
+
+    private static AffixLayout GetCurrencyLayout(ref FormatterContext ctx, bool accounting)
+    {
+        if (accounting && TryGetLocalePattern(ref ctx, static d => d.AccountingCurrencyPattern, out var accountingPattern))
+        {
+            return GetLayout(accountingPattern);
+        }
+
+        if (TryGetLocalePattern(ref ctx, static d => d.CurrencyPattern, out var pattern))
+        {
+            return GetLayout(pattern);
+        }
+
+        return GetLayout(GetCulturePattern(ctx.Culture.NumberFormat, accounting));
+    }
+
+    /// <summary>
+    /// Gets a CLDR pattern of the exact locale or of its base language.
+    /// </summary>
+    internal static bool TryGetLocalePattern(ref FormatterContext ctx, Func<ICldrLocaleData, string?> selector, out string pattern)
     {
         var provider = ctx.CldrDataProvider;
-        var locale = ctx.Locale;
 
-        if (provider.TryGetLocaleData(locale, out var localeData) && localeData?.CurrencyPattern is { Length: > 0 } exact)
+        if (provider.TryGetLocaleData(ctx.Locale, out var data) && data != null && selector(data) is { Length: > 0 } exact)
         {
             pattern = exact;
             return true;
         }
 
-        var baseLocale = LocaleHelper.GetBaseLocale(locale);
-        if (baseLocale != null &&
-            provider.TryGetLocaleData(baseLocale, out localeData) && localeData?.CurrencyPattern is { Length: > 0 } inherited)
+        var baseLocale = LocaleHelper.GetBaseLocale(ctx.Locale);
+        if (baseLocale != null && provider.TryGetLocaleData(baseLocale, out data) && data != null &&
+            selector(data) is { Length: > 0 } inherited)
         {
             pattern = inherited;
             return true;
@@ -303,67 +815,26 @@ internal static class NumberSkeletonFormatter
     }
 
     /// <summary>
-    /// Number formats with the culture's currency separators, keyed by the culture's (read-only) format.
+    /// Builds a CLDR-style currency pattern from the culture's .NET currency patterns, for locales
+    /// without CLDR data.
     /// </summary>
-    private static readonly ConditionalWeakTable<NumberFormatInfo, NumberFormatInfo> CurrencyNumberFormats = new();
-
-    /// <summary>
-    /// Gets a number format that formats plain numbers ("#,##0.00") with the culture's currency
-    /// decimal separator, group separator and group sizes.
-    /// </summary>
-    private static NumberFormatInfo GetCurrencyNumberFormat(NumberFormatInfo cultureFormat)
+    private static string GetCulturePattern(NumberFormatInfo cultureFormat, bool accounting)
     {
-        // A writable format may still change, so it cannot be cached
-        return cultureFormat.IsReadOnly
-            ? CurrencyNumberFormats.GetValue(cultureFormat, CreateCurrencyNumberFormat)
-            : CreateCurrencyNumberFormat(cultureFormat);
+        var template = (NumberFormatInfo)cultureFormat.Clone();
+        template.CurrencySymbol = CurrencySign.ToString();
+        template.CurrencyDecimalDigits = 0;
+        template.NegativeSign = Constants.Numbers.Symbols.Minus.ToString();
+
+        var positive = 1.ToString(Constants.Numbers.Formats.Currency, template).Replace(Constants.Numbers.Patterns.SampleDigit, Constants.Numbers.Patterns.CurrencyNumber);
+        var negative = (-1).ToString(Constants.Numbers.Formats.Currency, template).Replace(Constants.Numbers.Patterns.SampleDigit, Constants.Numbers.Patterns.CurrencyNumber);
+        return accounting
+            ? $"{positive}{Constants.Numbers.Patterns.SubpatternSeparator}{Constants.Numbers.Patterns.AccountingOpen}{positive}{Constants.Numbers.Patterns.AccountingClose}"
+            : $"{positive}{Constants.Numbers.Patterns.SubpatternSeparator}{negative}";
     }
 
-    private static NumberFormatInfo CreateCurrencyNumberFormat(NumberFormatInfo cultureFormat)
+    private static AffixLayout ParsePattern(string pattern)
     {
-        var nfi = (NumberFormatInfo)cultureFormat.Clone();
-        nfi.NumberDecimalSeparator = cultureFormat.CurrencyDecimalSeparator;
-        nfi.NumberGroupSeparator = cultureFormat.CurrencyGroupSeparator;
-        nfi.NumberGroupSizes = cultureFormat.CurrencyGroupSizes;
-        return NumberFormatInfo.ReadOnly(nfi);
-    }
-
-    /// <summary>
-    /// A CLDR currency pattern split into the text around its number part. Quotes are resolved,
-    /// a ¤ run is stored as <see cref="CurrencySymbolPlaceholder"/> and an unquoted '-' as
-    /// <see cref="MinusSignPlaceholder"/>.
-    /// </summary>
-    private sealed class CurrencyPatternLayout
-    {
-        public string PositivePrefix = string.Empty;
-        public string PositiveSuffix = string.Empty;
-
-        /// <summary>Null when the pattern has no explicit negative subpattern.</summary>
-        public string? NegativePrefix;
-        public string? NegativeSuffix;
-    }
-
-    /// <summary>
-    /// Parsed CLDR currency patterns, keyed by the pattern string. The keys come from the locale data,
-    /// not from user input, and locales share a few dozen distinct patterns, so the cache stays small.
-    /// </summary>
-    private static readonly ConcurrentDictionary<string, CurrencyPatternLayout> CurrencyPatternLayouts = new(StringComparer.Ordinal);
-
-    private const char MinusSignPlaceholder = '\uE001';
-
-    /// <summary>
-    /// Gets the parsed CLDR currency pattern of the context's locale, or null when it has none.
-    /// </summary>
-    private static CurrencyPatternLayout? GetCurrencyPatternLayout(ref FormatterContext ctx)
-    {
-        return TryGetCldrCurrencyPattern(ref ctx, out var pattern)
-            ? CurrencyPatternLayouts.GetOrAdd(pattern, static p => ParseCurrencyPattern(p))
-            : null;
-    }
-
-    private static CurrencyPatternLayout ParseCurrencyPattern(string pattern)
-    {
-        var layout = new CurrencyPatternLayout();
+        var layout = new AffixLayout();
         var separator = FindUnquoted(pattern, ';');
 
         SplitAffixes(separator >= 0 ? pattern.Substring(0, separator) : pattern,
@@ -374,35 +845,48 @@ internal static class NumberSkeletonFormatter
             SplitAffixes(pattern.Substring(separator + 1), out var negativePrefix, out var negativeSuffix);
             layout.NegativePrefix = negativePrefix;
             layout.NegativeSuffix = negativeSuffix;
+            layout.NegativeHasMinus = negativePrefix.IndexOf(MinusPlaceholder) >= 0 || negativeSuffix.IndexOf(MinusPlaceholder) >= 0;
         }
 
         return layout;
     }
 
     /// <summary>
-    /// Places the symbol and sign around the formatted absolute number following a CLDR currency
-    /// pattern: the text before and after the number part of the pattern, with ¤ replaced by the symbol.
-    /// Without an explicit negative subpattern, the minus sign precedes the positive prefix.
+    /// Gets the sign, currency symbol, percent sign and pattern text that go before and after the digits.
+    /// Without an explicit negative subpattern the sign precedes the positive prefix ("-$5.00");
+    /// a plus sign takes the place of the minus in a negative subpattern ("+5,00 €").
     /// </summary>
-    private static string ApplyCldrCurrencyPattern(CurrencyPatternLayout layout, string formattedNumber, string symbol, bool isNegative, string negativeSign)
+    private static void GetAffixes(AffixLayout layout, SignKind sign, in NumberSymbols symbols,
+        string? currencySymbol, bool permille, string? approximatelySign, out string prefixText, out string suffixText)
     {
-        var hasNegativePattern = layout.NegativePrefix != null;
-        var prefix = isNegative && hasNegativePattern ? layout.NegativePrefix! : layout.PositivePrefix;
-        var suffix = isNegative && hasNegativePattern ? layout.NegativeSuffix! : layout.PositiveSuffix;
+        // As in ICU, the approximately sign goes where the sign goes: "~5", "~-5", "~+5"
+        var useNegative = layout.NegativePrefix != null &&
+                          (sign == SignKind.Minus ||
+                           ((sign == SignKind.Plus || approximatelySign != null) && layout.NegativeHasMinus));
+        var prefix = useNegative ? layout.NegativePrefix! : layout.PositivePrefix;
+        var suffix = useNegative ? layout.NegativeSuffix! : layout.PositiveSuffix;
+        var signText = sign switch
+        {
+            SignKind.Plus => symbols.Plus,
+            SignKind.Minus => symbols.Minus,
+            _ => approximatelySign != null ? string.Empty : symbols.Minus
+        };
+        var signSymbol = approximatelySign == null ? signText : string.Concat(approximatelySign, signText);
 
         var sb = StringBuilderPool.Get();
         try
         {
-            if (isNegative && !hasNegativePattern)
+            if (!useNegative && (sign != SignKind.None || approximatelySign != null))
             {
-                sb.Append(negativeSign);
+                sb.Append(signSymbol);
             }
 
-            AppendAffix(sb, prefix, symbol, negativeSign, isPrefix: true);
-            sb.Append(formattedNumber);
-            AppendAffix(sb, suffix, symbol, negativeSign, isPrefix: false);
+            AppendAffix(sb, prefix, currencySymbol, signSymbol, in symbols, permille, isPrefix: true);
+            prefixText = sb.ToString();
 
-            return sb.ToString();
+            sb.Clear();
+            AppendAffix(sb, suffix, currencySymbol, signSymbol, in symbols, permille, isPrefix: false);
+            suffixText = sb.ToString();
         }
         finally
         {
@@ -411,8 +895,58 @@ internal static class NumberSkeletonFormatter
     }
 
     /// <summary>
+    /// Appends a resolved affix, substituting its placeholders. Applies CLDR currency spacing where the
+    /// symbol touches the number.
+    /// </summary>
+    private static void AppendAffix(StringBuilder sb, string affix, string? currencySymbol, string signSymbol,
+        in NumberSymbols symbols, bool permille, bool isPrefix)
+    {
+        for (var i = 0; i < affix.Length; i++)
+        {
+            var c = affix[i];
+            switch (c)
+            {
+                case CurrencyPlaceholder:
+                {
+                    var symbol = currencySymbol ?? string.Empty;
+                    var touchesNumber = isPrefix ? i == affix.Length - 1 : i == 0;
+
+                    if (!isPrefix && touchesNumber && symbol.Length > 0 && NeedsCurrencySpacing(symbol[0]))
+                    {
+                        sb.Append(CurrencySpacing);
+                    }
+
+                    sb.Append(symbol);
+
+                    if (isPrefix && touchesNumber && symbol.Length > 0 && NeedsCurrencySpacing(symbol[symbol.Length - 1]))
+                    {
+                        sb.Append(CurrencySpacing);
+                    }
+                    break;
+                }
+                case MinusPlaceholder:
+                    sb.Append(signSymbol);
+                    break;
+                case PlusPlaceholder:
+                    sb.Append(symbols.Plus);
+                    break;
+                case PercentPlaceholder:
+                    // Permille uses the percent pattern with the per mille sign
+                    sb.Append(permille ? symbols.Permille : symbols.Percent);
+                    break;
+                case PermillePlaceholder:
+                    sb.Append(symbols.Permille);
+                    break;
+                default:
+                    sb.Append(c);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
     /// Splits a CLDR number subpattern into the text before and after its number part (#, 0-9, ',', '.', '@'),
-    /// resolving quotes and replacing ¤ runs and '-' with placeholders.
+    /// resolving quotes and replacing the special characters with placeholders.
     /// </summary>
     private static void SplitAffixes(string subpattern, out string prefix, out string suffix)
     {
@@ -429,7 +963,11 @@ internal static class NumberSkeletonFormatter
 
             if (!inQuote && (c == '#' || c == ',' || c == '.' || c == '@' || (c >= '0' && c <= '9')))
             {
-                if (first < 0) first = i;
+                if (first < 0)
+                {
+                    first = i;
+                }
+
                 last = i;
             }
         }
@@ -445,14 +983,12 @@ internal static class NumberSkeletonFormatter
         suffix = ResolveAffix(subpattern.Substring(last + 1));
     }
 
-    /// <summary>
-    /// Resolves a pattern affix: quotes delimit literal text ('' is an apostrophe), a ¤ run becomes
-    /// <see cref="CurrencySymbolPlaceholder"/> and '-' becomes <see cref="MinusSignPlaceholder"/>.
-    /// </summary>
     private static string ResolveAffix(string affix)
     {
         if (affix.Length == 0)
+        {
             return string.Empty;
+        }
 
         var sb = new StringBuilder(affix.Length);
         var inQuote = false;
@@ -477,62 +1013,38 @@ internal static class NumberSkeletonFormatter
             if (inQuote)
             {
                 sb.Append(c);
+                continue;
             }
-            else if (c == CurrencySign)
+
+            switch (c)
             {
-                while (i + 1 < affix.Length && affix[i + 1] == CurrencySign)
-                {
-                    i++;
-                }
-                sb.Append(CurrencySymbolPlaceholder);
-            }
-            else
-            {
-                sb.Append(c == '-' ? MinusSignPlaceholder : c);
+                case CurrencySign:
+                    while (i + 1 < affix.Length && affix[i + 1] == CurrencySign)
+                    {
+                        i++;
+                    }
+                    sb.Append(CurrencyPlaceholder);
+                    break;
+                case '-':
+                    sb.Append(MinusPlaceholder);
+                    break;
+                case '+':
+                    sb.Append(PlusPlaceholder);
+                    break;
+                case '%':
+                    sb.Append(PercentPlaceholder);
+                    break;
+                case '‰':
+                    sb.Append(PermillePlaceholder);
+                    break;
+                default:
+                    sb.Append(c);
+                    break;
             }
         }
 
         return sb.ToString();
     }
-
-    /// <summary>
-    /// Appends a resolved affix, substituting the symbol and minus sign. Applies CLDR currency
-    /// spacing where the symbol touches the number.
-    /// </summary>
-    private static void AppendAffix(StringBuilder sb, string affix, string symbol, string negativeSign, bool isPrefix)
-    {
-        for (var i = 0; i < affix.Length; i++)
-        {
-            var c = affix[i];
-
-            if (c == CurrencySymbolPlaceholder)
-            {
-                var touchesNumber = isPrefix ? i == affix.Length - 1 : i == 0;
-
-                if (!isPrefix && touchesNumber && symbol.Length > 0 && NeedsCurrencySpacing(symbol[0]))
-                {
-                    sb.Append(CurrencySpacing);
-                }
-
-                sb.Append(symbol);
-
-                if (isPrefix && touchesNumber && symbol.Length > 0 && NeedsCurrencySpacing(symbol[symbol.Length - 1]))
-                {
-                    sb.Append(CurrencySpacing);
-                }
-            }
-            else if (c == MinusSignPlaceholder)
-            {
-                sb.Append(negativeSign);
-            }
-            else
-            {
-                sb.Append(c);
-            }
-        }
-    }
-
-    private const char CurrencySign = '\u00A4';
 
     private static int FindUnquoted(string pattern, char target)
     {
@@ -549,58 +1061,6 @@ internal static class NumberSkeletonFormatter
             }
         }
         return -1;
-    }
-
-    /// <summary>
-    /// Places the symbol and sign around the formatted absolute number following the culture's
-    /// currency patterns (e.g. "$n" for en, "n $" for ru), and applies CLDR currency spacing.
-    /// </summary>
-    private static string ApplyCurrencyPattern(string formattedNumber, string symbol, bool isNegative, NumberFormatInfo cultureFormat)
-    {
-        // Let .NET lay out the culture's positive/negative currency pattern around a one-digit
-        // template, then substitute the real number and symbol into it.
-        var templateFormat = (NumberFormatInfo)cultureFormat.Clone();
-        templateFormat.CurrencySymbol = CurrencySymbolPlaceholder.ToString();
-        templateFormat.CurrencyDecimalDigits = 0;
-        var template = (isNegative ? -1 : 1).ToString(Formats.Currency, templateFormat);
-
-        var sb = StringBuilderPool.Get();
-        try
-        {
-            for (var i = 0; i < template.Length; i++)
-            {
-                var c = template[i];
-                if (c == '1')
-                {
-                    sb.Append(formattedNumber);
-                }
-                else if (c == CurrencySymbolPlaceholder)
-                {
-                    // CLDR currency spacing: separate a letter-like symbol edge from an adjacent digit
-                    if (i > 0 && template[i - 1] == '1' && symbol.Length > 0 && NeedsCurrencySpacing(symbol[0]))
-                    {
-                        sb.Append(CurrencySpacing);
-                    }
-
-                    sb.Append(symbol);
-
-                    if (i + 1 < template.Length && template[i + 1] == '1' && symbol.Length > 0 && NeedsCurrencySpacing(symbol[symbol.Length - 1]))
-                    {
-                        sb.Append(CurrencySpacing);
-                    }
-                }
-                else
-                {
-                    sb.Append(c);
-                }
-            }
-
-            return sb.ToString();
-        }
-        finally
-        {
-            StringBuilderPool.Return(sb);
-        }
     }
 
     /// <summary>
@@ -624,323 +1084,121 @@ internal static class NumberSkeletonFormatter
         }
     }
 
-    /// <summary>
-    /// Invariant number format without grouping, used to derive plural operands from a formatted number.
-    /// </summary>
-    private static readonly NumberFormatInfo PluralOperandFormat = CreatePluralOperandFormat();
+    #endregion
 
-    private static NumberFormatInfo CreatePluralOperandFormat()
+    #region Compact data
+
+    private static readonly string[] Powers = CreatePowers();
+
+    private static string[] CreatePowers()
     {
-        var nfi = (NumberFormatInfo)NumberFormatInfo.InvariantInfo.Clone();
-        nfi.NumberGroupSeparator = Common.Empty;
-        return nfi;
+        var powers = new string[MaxCompactPower + 1];
+        var value = 1L;
+        for (var i = 0; i <= MaxCompactPower; i++)
+        {
+            powers[i] = value.ToString(CultureInfo.InvariantCulture);
+            value *= 10;
+        }
+        return powers;
     }
 
     /// <summary>
-    /// Builds CLDR plural operands from the number as it is displayed with the given format,
-    /// so that the visible fraction digits (v, f, t, w) match the output, e.g. 1 formatted
-    /// as "1.00" has v = 2 and is "other" in English.
+    /// The power of ten to multiply by for the compact pattern of a magnitude: -3 for "0K" at 1000,
+    /// -3 for "00K" at 10,000, 0 where the locale has no compact form ("0").
+    /// A missing <c>alphaNextToNumber</c> currency pattern falls back to the plain currency one.
     /// </summary>
-    private static PluralContext GetPluralOperands(double absValue, string format)
+    private static int GetCompactMultiplier(ref FormatterContext ctx, ref char type, int magnitude)
     {
-        // Fast path: a whole number shown without fraction digits has the integer's operands
-        var dot = format.IndexOf(Symbols.FractionStart);
-        var showsFractionDigits = dot >= 0 && format.IndexOf(Symbols.RequiredDigit, dot) >= 0;
-        if (!showsFractionDigits && absValue <= int.MaxValue && absValue == Math.Floor(absValue))
+        if (magnitude < 3)
         {
-            return new PluralContext((int)absValue);
+            return 0;
         }
 
-        // The fraction operand is a long: beyond 18 fraction digits (past double precision anyway)
-        // use the shortest round-trip form
-        if (dot >= 0 && format.Length - dot - 1 > 18)
+        var power = Math.Min(magnitude, MaxCompactPower);
+        if (!TryGetCompactPattern(ref ctx, type, power, Plurals.Other, out var pattern))
         {
-            return new PluralContext(absValue);
+            if (type != 'a' || !TryGetCompactPattern(ref ctx, 'c', power, Plurals.Other, out pattern))
+            {
+                return 0;
+            }
+
+            type = 'c';
         }
 
-        return new PluralContext(absValue.ToString(format, PluralOperandFormat));
+        var zeros = CountZeros(pattern);
+        if (zeros == 0 || pattern == Constants.Numbers.Patterns.NoCompactForm)
+        {
+            return 0;
+        }
+
+        return -(power - zeros + 1);
     }
 
-    private static string FormatUnit(double value, NumberFormatOptions options, NumberFormatInfo nfi, ref FormatterContext ctx)
+    private static int CountZeros(string pattern)
     {
-        var format = BuildFormatString(options);
-        var formattedNumber = value.ToString(format, nfi);
-        var unit = options.Unit!;
-
-        // Get unit display string based on display option and the plural form of the formatted number
-        var pluralOperands = GetPluralOperands(Math.Abs(value), format);
-        var unitString = GetUnitString(unit, options.UnitDisplay, pluralOperands, ref ctx);
-
-        // CLDR patterns contain {0} placeholder for the number
-        if (!string.IsNullOrEmpty(unitString) && unitString.Contains(List.Placeholders.First))
+        var zeros = 0;
+        var inQuote = false;
+        foreach (var c in pattern)
         {
-            return unitString.Replace(List.Placeholders.First, formattedNumber);
+            if (c == '\'')
+            {
+                inQuote = !inQuote;
+            }
+            else if (c == '0' && !inQuote)
+            {
+                zeros++;
+            }
         }
-
-        // Fallback for patterns without placeholder or when unit not found
-        return $"{formattedNumber} {unitString ?? unit}";
-    }
-
-    private static string GetUnitString(string unit, UnitDisplay display, PluralContext pluralOperands, ref FormatterContext ctx)
-    {
-        // Get unit display string from generated CLDR metadata
-        // The metadata handles:
-        // - Stripping ICU category prefixes (e.g., "length-meter" -> "meter")
-        // - Resolving aliases (e.g., "metre" -> "meter")
-        // - Locale fallback (exact -> base language -> English)
-        var width = display switch
-        {
-            UnitDisplay.Long => Styles.Long,
-            UnitDisplay.Narrow => Styles.Narrow,
-            _ => Styles.Short
-        };
-
-        return UnitMetadata.GetUnitString(ref ctx, unit, width, pluralOperands);
-    }
-
-    private static string FormatScientific(double value, NumberFormatOptions options, CultureInfo culture)
-    {
-        var minFraction = options.MinimumFractionDigits ?? 2;
-        var format = "0." + new string(Symbols.RequiredDigit, minFraction) + "E+0";
-        return value.ToString(format, culture);
-    }
-
-    private static string FormatEngineering(double value, NumberFormatOptions options, CultureInfo culture)
-    {
-        if (value == 0) return "0";
-
-        var exponent = (int)Math.Floor(Math.Log10(Math.Abs(value)));
-        var engExponent = (exponent / 3) * 3;
-        var mantissa = value / Math.Pow(10, engExponent);
-
-        var minFraction = options.MinimumFractionDigits ?? 2;
-        var format = "0." + new string(Symbols.RequiredDigit, minFraction);
-
-        return mantissa.ToString(format, culture) + "E" + (engExponent >= 0 ? "+" : Common.Empty) + engExponent;
-    }
-
-    private static string FormatCompact(double value, NumberFormatOptions options, ref FormatterContext ctx, bool isLong)
-    {
-        if (Math.Abs(value) < Multipliers.CompactThreshold)
-        {
-            return FormatStandard(value, options, ref ctx);
-        }
-
-        var absValue = Math.Abs(value);
-        var exponent = (int)Math.Floor(Math.Log10(absValue) / 3) * 3;
-        var suffixIndex = exponent / 3;
-
-        var suffixes = isLong ? CompactSuffixes.Long : CompactSuffixes.Short;
-        if (suffixIndex >= suffixes.Length)
-        {
-            suffixIndex = suffixes.Length - 1;
-            exponent = suffixIndex * 3;
-        }
-
-        var scaledValue = value / Math.Pow(10, exponent);
-
-        // Format with appropriate precision
-        var minFraction = options.MinimumFractionDigits ?? 0;
-        var maxFraction = options.MaximumFractionDigits ?? 1;
-
-        var nfi = (NumberFormatInfo)ctx.Culture.NumberFormat.Clone();
-        nfi.NumberDecimalDigits = maxFraction;
-
-        if (!options.UseGrouping)
-        {
-            nfi.NumberGroupSeparator = Common.Empty;
-        }
-
-        var formatted = scaledValue.ToString($"N{maxFraction}", nfi);
-
-        // Remove trailing zeros if minFraction is 0
-        if (minFraction == 0 && formatted.Contains(nfi.NumberDecimalSeparator))
-        {
-            formatted = formatted.TrimEnd(Symbols.RequiredDigit).TrimEnd(nfi.NumberDecimalSeparator.ToCharArray());
-        }
-
-        var result = formatted + suffixes[suffixIndex];
-
-        // Handle currency for compact notation
-        if (!string.IsNullOrEmpty(options.CurrencyCode))
-        {
-            result = FormatCompactWithCurrency(result, options, ref ctx);
-        }
-
-        return result;
-    }
-
-    private static string FormatCompactWithCurrency(string compactNumber, NumberFormatOptions options, ref FormatterContext ctx)
-    {
-        var currencyCode = options.CurrencyCode!;
-
-        // Get the currency symbol based on display option
-        string symbol;
-        switch (options.CurrencyDisplay)
-        {
-            case CurrencyDisplay.Code:
-                symbol = currencyCode.ToUpperInvariant();
-                return $"{symbol} {compactNumber}";
-            case CurrencyDisplay.Name:
-                // For compact notation with name display, just prepend the code
-                symbol = currencyCode.ToUpperInvariant();
-                return $"{symbol} {compactNumber}";
-            case CurrencyDisplay.NarrowSymbol:
-                symbol = CurrencyMetadata.GetNarrowSymbol(ref ctx, currencyCode);
-                break;
-            default:
-                symbol = CurrencyMetadata.GetSymbol(ref ctx, currencyCode);
-                break;
-        }
-
-        // Apply the symbol based on the culture's currency pattern
-        var nfi = ctx.Culture.NumberFormat;
-
-        // Determine if number is negative
-        var isNegative = compactNumber.StartsWith("-") || compactNumber.StartsWith(nfi.NegativeSign);
-        if (isNegative)
-        {
-            // Remove the negative sign from the compact number, we'll add it back
-            compactNumber = compactNumber.TrimStart('-').TrimStart(nfi.NegativeSign.ToCharArray());
-        }
-
-        // Format based on positive pattern (simplified)
-        // Most common patterns are: $n (symbol prefix) or n$ (symbol suffix)
-        // For simplicity, we'll use symbol prefix which is most common
-        var result = $"{symbol}{compactNumber}";
-
-        if (isNegative)
-        {
-            result = "-" + result;
-        }
-
-        return result;
-    }
-
-    private static string BuildFormatString(NumberFormatOptions options)
-    {
-        var minInt = options.MinimumIntegerDigits ?? 1;
-
-        if (options.MinimumFractionDigits.HasValue || options.MaximumFractionDigits.HasValue)
-        {
-            var minFrac = options.MinimumFractionDigits ?? 0;
-            var maxFrac = options.MaximumFractionDigits ?? minFrac;
-            return BuildFormatString(minInt, options.UseGrouping, minFrac, maxFrac);
-        }
-
-        // Default: up to 3 decimal places (only when no minimum integer digits are requested)
-        return BuildFormatString(minInt, options.UseGrouping, 0, minInt <= 1 ? 3 : 0);
+        return zeros;
     }
 
     /// <summary>
-    /// Format strings for the common case of one minimum integer digit and fixed fraction digits,
-    /// indexed by [grouping ? 1 : 0, fraction digits]: "0", "0.0", ..., "#,##0", "#,##0.0", ...
+    /// Gets the compact pattern for a type ('s' short, 'l' long, 'c' currency, 'a' currency next to a letter
+    /// symbol), power of ten and plural category: from the locale, its base language, then English (as ICU
+    /// falls back to root). The plural category falls back to "other".
     /// </summary>
-    private static readonly string[,] FixedFractionFormats = CreateFixedFractionFormats();
-
-    private static string[,] CreateFixedFractionFormats()
+    private static bool TryGetCompactPattern(ref FormatterContext ctx, char type, int power, string category, out string pattern)
     {
-        var formats = new string[2, 5];
-        for (var digits = 0; digits < 5; digits++)
+        var provider = ctx.CldrDataProvider;
+        var exactKey = GetCompactKey(type, power, category);
+        var otherKey = category == Plurals.Other ? exactKey : GetCompactKey(type, power, Plurals.Other);
+
+        var baseLocale = LocaleHelper.GetBaseLocale(ctx.Locale);
+        for (var i = 0; i < 3; i++)
         {
-            var fraction = digits > 0 ? "." + new string(Symbols.RequiredDigit, digits) : string.Empty;
-            formats[0, digits] = Symbols.RequiredDigit + fraction;
-            formats[1, digits] = Formats.Grouped + fraction;
+            var locale = i switch { 0 => ctx.Locale, 1 => baseLocale, _ => Locales.English };
+            if (locale != null && provider.TryGetLocaleData(locale, out var data) && data != null &&
+                (data.TryGetCompactPattern(exactKey, out pattern) || data.TryGetCompactPattern(otherKey, out pattern)))
+            {
+                return true;
+            }
         }
-        return formats;
+
+        // No CLDR data for the locale or English: built-in English patterns, as ICU falls back to root
+        if (power >= 3)
+        {
+            var zeros = new string(Constants.Numbers.Symbols.RequiredDigit, power % 3 + 1);
+            var group = Math.Min(power / 3, Constants.Numbers.CompactSuffixes.Short.Length - 1);
+            pattern = type switch
+            {
+                'l' => zeros + Constants.Numbers.CompactSuffixes.Long[group],
+                'c' => string.Concat(CurrencySign.ToString(), zeros, Constants.Numbers.CompactSuffixes.Short[group]),
+                'a' => string.Concat(CurrencySign.ToString(), Constants.Numbers.Symbols.NoBreakSpace.ToString(), zeros, Constants.Numbers.CompactSuffixes.Short[group]),
+                _ => zeros + Constants.Numbers.CompactSuffixes.Short[group]
+            };
+            return true;
+        }
+
+        pattern = string.Empty;
+        return false;
     }
 
-    private static string BuildFormatString(int minInt, bool useGrouping, int minFrac, int maxFrac)
+    /// <summary>The CLDR key of a compact pattern: "s:1000:one".</summary>
+    private static string GetCompactKey(char type, int power, string category)
     {
-        if (minInt == 1 && minFrac == maxFrac && minFrac >= 0 && minFrac < 5)
-        {
-            return FixedFractionFormats[useGrouping ? 1 : 0, minFrac];
-        }
-
-        var sb = StringBuilderPool.Get();
-        try
-        {
-            // Integer part
-            if (useGrouping && minInt <= 1)
-            {
-                sb.Append(Formats.Grouped);
-            }
-            else if (useGrouping)
-            {
-                // With grouping and minimum digits, use format like #,000 for minInt=3
-                sb.Append("#,");
-                sb.Append(Symbols.RequiredDigit, minInt);
-            }
-            else
-            {
-                sb.Append(Symbols.RequiredDigit, minInt);
-            }
-
-            // Fraction part
-            if (maxFrac > 0)
-            {
-                sb.Append(Symbols.FractionStart);
-                sb.Append(Symbols.RequiredDigit, minFrac);
-                sb.Append(Symbols.OptionalDigit, Math.Max(maxFrac - minFrac, 0));
-            }
-
-            return sb.ToString();
-        }
-        finally
-        {
-            StringBuilderPool.Return(sb);
-        }
+        var separator = Constants.Numbers.Patterns.CompactKeySeparator.ToString();
+        return string.Concat(type.ToString(), separator, Powers[power], separator, category);
     }
 
-    private static string ApplySignDisplay(string formatted, double value, NumberFormatOptions options, NumberFormatInfo nfi)
-    {
-        switch (options.SignDisplay)
-        {
-            case SignDisplay.Always:
-                if (value > 0 && !formatted.StartsWith("+"))
-                {
-                    return "+" + formatted;
-                }
-                break;
-
-            case SignDisplay.ExceptZero:
-                if (value > 0)
-                {
-                    return "+" + formatted;
-                }
-                if (value == 0)
-                {
-                    // Remove negative sign if present
-                    formatted = formatted.TrimStart(Common.DashChar);
-                }
-                break;
-
-            case SignDisplay.Never:
-                if (formatted.StartsWith("-") || formatted.StartsWith(nfi.NegativeSign))
-                {
-                    return formatted.TrimStart(Common.DashChar).TrimStart(nfi.NegativeSign.ToCharArray());
-                }
-                break;
-
-            case SignDisplay.Accounting:
-            case SignDisplay.AccountingAlways:
-            case SignDisplay.AccountingExceptZero:
-                if (value < 0)
-                {
-                    formatted = formatted.TrimStart(Common.DashChar).TrimStart(nfi.NegativeSign.ToCharArray());
-                    return "(" + formatted + ")";
-                }
-                if (options.SignDisplay == SignDisplay.AccountingAlways && value > 0)
-                {
-                    return "+" + formatted;
-                }
-                if (options.SignDisplay == SignDisplay.AccountingExceptZero && value > 0)
-                {
-                    return "+" + formatted;
-                }
-                break;
-        }
-
-        return formatted;
-    }
+    #endregion
 }

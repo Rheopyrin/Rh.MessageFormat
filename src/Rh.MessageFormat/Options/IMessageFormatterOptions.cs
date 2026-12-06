@@ -53,4 +53,11 @@ public interface IMessageFormatterOptions
     /// When false (default), tags are processed by registered tag handlers.
     /// </summary>
     bool IgnoreTag { get; }
+
+    /// <summary>
+    /// Gets the maximum nesting depth of arguments and tags in a message pattern (100 by default).
+    /// A deeper pattern is rejected with a <see cref="Exceptions.MessageFormatterException"/>, which
+    /// protects against stack overflow from untrusted patterns.
+    /// </summary>
+    int MaxNestingDepth => Constants.Parser.DefaultMaxNestingDepth;
 }

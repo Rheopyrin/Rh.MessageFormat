@@ -69,7 +69,9 @@ public class RuleParser
     private char PeekAt(int delta)
     {
         if (_position + delta >= _ruleText.Length)
+        {
             return NullCharacter;
+        }
 
         return _ruleText[_position + delta];
     }
@@ -93,7 +95,9 @@ public class RuleParser
     private char ConsumeChar()
     {
         if (IsEnd)
+        {
             return NullCharacter;
+        }
 
         var character = PeekCurrentChar;
         _position++;

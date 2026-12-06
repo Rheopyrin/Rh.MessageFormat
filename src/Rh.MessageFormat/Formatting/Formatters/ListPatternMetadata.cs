@@ -14,35 +14,38 @@ namespace Rh.MessageFormat.Formatting.Formatters;
 internal static class ListPatternMetadata
 {
     /// <summary>
-    /// Gets the list connectors for a locale, style, and width.
+    /// Gets the CLDR list patterns (start, middle, end, two) for the context's locale, style and width,
+    /// or English patterns when the locale has none.
     /// </summary>
     /// <param name="ctx">The formatter context containing locale and CLDR provider.</param>
     /// <param name="style">The list style: "conjunction", "disjunction", or "unit".</param>
     /// <param name="width">The display width: "long", "short", or "narrow".</param>
-    /// <returns>Tuple of (separator, lastSeparator, pairSeparator).</returns>
-    public static (string separator, string lastSeparator, string pairSeparator) GetConnectors(
-        ref FormatterContext ctx, string style, string width)
+    public static ListPatternData GetPatterns(ref FormatterContext ctx, string style, string width)
     {
-        // Map style + width to CLDR pattern type
         var patternType = GetPatternType(style, width);
 
         if (TryGetListPattern(ref ctx, patternType, out var pattern))
         {
-            var separator = ExtractConnector(pattern.Middle);
-            var lastSeparator = ExtractConnector(pattern.End);
-            var pairSeparator = ExtractConnector(pattern.Two);
-
-            return (separator, lastSeparator, pairSeparator);
+            return pattern;
         }
 
         // Fallback to English defaults based on style
         return style switch
         {
-            StyleTypes.Disjunction => (FallbackConnectors.Separator, FallbackConnectors.DisjunctionLast, FallbackConnectors.DisjunctionPair),
-            StyleTypes.Unit => (FallbackConnectors.Separator, FallbackConnectors.Separator, FallbackConnectors.Separator),
-            _ => (FallbackConnectors.Separator, FallbackConnectors.ConjunctionLast, FallbackConnectors.ConjunctionPair) // conjunction default
+            StyleTypes.Disjunction => EnglishDisjunction,
+            StyleTypes.Unit => EnglishUnit,
+            _ => EnglishConjunction
         };
     }
+
+    private static readonly ListPatternData EnglishConjunction =
+        new(StyleTypes.Standard, FallbackPatterns.Middle, FallbackPatterns.Middle, FallbackPatterns.ConjunctionEnd, FallbackPatterns.ConjunctionTwo);
+
+    private static readonly ListPatternData EnglishDisjunction =
+        new(StyleTypes.Or, FallbackPatterns.Middle, FallbackPatterns.Middle, FallbackPatterns.DisjunctionEnd, FallbackPatterns.DisjunctionTwo);
+
+    private static readonly ListPatternData EnglishUnit =
+        new(StyleTypes.Unit, FallbackPatterns.Middle, FallbackPatterns.Middle, FallbackPatterns.Middle, FallbackPatterns.Middle);
 
     private static string GetPatternType(string style, string width)
     {
@@ -60,29 +63,6 @@ internal static class ListPatternMetadata
             WidthTypes.Narrow => $"{baseType}-{WidthTypes.Narrow}",
             _ => baseType // long
         };
-    }
-
-    /// <summary>
-    /// Extracts the connector text between {0} and {1} from a CLDR pattern.
-    /// </summary>
-    private static string ExtractConnector(string? pattern)
-    {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            return FallbackConnectors.Separator;
-        }
-
-        // Pattern format: "{0}connector{1}"
-        var startIndex = pattern.IndexOf(Placeholders.First);
-        var endIndex = pattern.IndexOf(Placeholders.Second);
-
-        if (startIndex >= 0 && endIndex > startIndex)
-        {
-            var connectorStart = startIndex + Placeholders.PlaceholderLength; // Skip "{0}"
-            return pattern.Substring(connectorStart, endIndex - connectorStart);
-        }
-
-        return FallbackConnectors.Separator; // Fallback
     }
 
     private static bool TryGetListPattern(ref FormatterContext ctx, string patternType, out ListPatternData pattern)

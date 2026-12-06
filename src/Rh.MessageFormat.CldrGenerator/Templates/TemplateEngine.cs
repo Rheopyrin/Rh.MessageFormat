@@ -83,6 +83,18 @@ public class LocaleTemplateData
     public string CurrencyUnitPatternsCode { get; init; } = "";
     public bool HasCurrencyPattern { get; init; }
     public string CurrencyPattern { get; init; } = "";
+    public bool HasAccountingPattern { get; init; }
+    public string AccountingPattern { get; init; } = "";
+    public bool HasPercentPattern { get; init; }
+    public string PercentPattern { get; init; } = "";
+    public bool HasPluralRanges { get; init; }
+    public string PluralRangesCode { get; init; } = "";
+    public bool HasNumberRangePattern { get; init; }
+    public string NumberRangePattern { get; init; } = "";
+    public bool HasApproximatelySign { get; init; }
+    public string ApproximatelySign { get; init; } = "";
+    public bool HasCompactPatterns { get; init; }
+    public string CompactPatternsCode { get; init; } = "";
     public bool HasUnits { get; init; }
     public string UnitDictCode { get; init; } = "";
     public bool HasDatePatterns { get; init; }

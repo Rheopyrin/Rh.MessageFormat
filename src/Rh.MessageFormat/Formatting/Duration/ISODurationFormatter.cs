@@ -69,11 +69,15 @@ public sealed class ISODurationFormatter
     public string Format(object? value, string? style, string locale, CultureInfo culture)
     {
         if (value == null)
+        {
             return string.Empty;
+        }
 
         var isoString = value.ToString();
         if (string.IsNullOrEmpty(isoString))
+        {
             return string.Empty;
+        }
 
         // If it's already a number (seconds), format directly
         if (double.TryParse(isoString, NumberStyles.Any, CultureInfo.InvariantCulture, out var seconds))
@@ -117,8 +121,8 @@ public sealed class ISODurationFormatter
         {
             options.Format = options.Style switch
             {
-                DurationUnitFormat.Styles.TIMER => "{hours}:{minutes}:{seconds}",
-                _ => "{years} {months} {days} {hours} {minutes} {seconds}"
+                DurationUnitFormat.Styles.TIMER => Constants.Duration.TimerTemplate,
+                _ => Constants.Duration.DefaultTemplate
             };
         }
 
@@ -151,11 +155,15 @@ public sealed class ISODurationFormatter
         result = default;
 
         if (string.IsNullOrWhiteSpace(isoDuration))
+        {
             return false;
+        }
 
         var match = ISODurationRegex.Match(isoDuration.Trim());
         if (!match.Success)
+        {
             return false;
+        }
 
         var isNegative = match.Groups[1].Success;
         var years = ParseGroup(match.Groups[2]);
@@ -244,40 +252,50 @@ public sealed class ISODurationFormatter
 
         var seconds = remaining;
 
-        var result = isNegative ? "-P" : "P";
+        var result = isNegative ? Constants.Iso8601.NegativePeriod : Constants.Iso8601.Period;
         var hasDatePart = false;
         var hasTimePart = false;
 
         if (days > 0)
         {
-            result += $"{days}D";
+            result += days.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Days;
             hasDatePart = true;
         }
 
         if (hours > 0 || minutes > 0 || seconds > 0)
         {
             hasTimePart = true;
-            result += "T";
+            result += Constants.Iso8601.Time;
 
             if (hours > 0)
-                result += $"{hours}H";
+            {
+                result += hours.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Hours;
+            }
 
             if (minutes > 0)
-                result += $"{minutes}M";
+            {
+                result += minutes.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Minutes;
+            }
 
             if (seconds > 0)
             {
                 // Format seconds, avoiding unnecessary decimals
                 if (seconds == Math.Floor(seconds))
-                    result += $"{(int)seconds}S";
+                {
+                    result += ((int)seconds).ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Seconds;
+                }
                 else
-                    result += $"{seconds:F3}S".TrimEnd('0').TrimEnd('.');
+                {
+                    result += seconds.ToString(Constants.Iso8601.FractionalSecondsFormat, CultureInfo.InvariantCulture).TrimEnd(Constants.Numbers.Symbols.RequiredDigit).TrimEnd(Constants.Numbers.Symbols.FractionStart) + Constants.Iso8601.Seconds;
+                }
             }
         }
 
         // Handle zero duration
         if (!hasDatePart && !hasTimePart)
-            result += "T0S";
+        {
+            result += Constants.Iso8601.ZeroTime;
+        }
 
         return result;
     }
@@ -285,7 +303,9 @@ public sealed class ISODurationFormatter
     private static double ParseGroup(Group group)
     {
         if (!group.Success)
+        {
             return 0;
+        }
 
         return double.TryParse(group.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var value) ? value : 0;
     }
@@ -366,24 +386,52 @@ public readonly struct ParsedISODuration
     /// </summary>
     public override string ToString()
     {
-        var result = IsNegative ? "-P" : "P";
+        var result = IsNegative ? Constants.Iso8601.NegativePeriod : Constants.Iso8601.Period;
 
-        if (Years > 0) result += $"{Years}Y";
-        if (Months > 0) result += $"{Months}M";
-        if (Weeks > 0) result += $"{Weeks}W";
-        if (Days > 0) result += $"{Days}D";
+        if (Years > 0)
+        {
+            result += Years.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Years;
+        }
+
+        if (Months > 0)
+        {
+            result += Months.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Months;
+        }
+
+        if (Weeks > 0)
+        {
+            result += Weeks.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Weeks;
+        }
+
+        if (Days > 0)
+        {
+            result += Days.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Days;
+        }
 
         if (Hours > 0 || Minutes > 0 || Seconds > 0)
         {
-            result += "T";
-            if (Hours > 0) result += $"{Hours}H";
-            if (Minutes > 0) result += $"{Minutes}M";
-            if (Seconds > 0) result += $"{Seconds}S";
+            result += Constants.Iso8601.Time;
+            if (Hours > 0)
+            {
+                result += Hours.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Hours;
+            }
+
+            if (Minutes > 0)
+            {
+                result += Minutes.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Minutes;
+            }
+
+            if (Seconds > 0)
+            {
+                result += Seconds.ToString(CultureInfo.InvariantCulture) + Constants.Iso8601.Seconds;
+            }
         }
 
         // Handle zero duration
-        if (result == "P" || result == "-P")
-            result = "PT0S";
+        if (result == Constants.Iso8601.Period || result == Constants.Iso8601.NegativePeriod)
+        {
+            result = Constants.Iso8601.Zero;
+        }
 
         return result;
     }

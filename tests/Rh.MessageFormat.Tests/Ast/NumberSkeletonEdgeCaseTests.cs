@@ -311,7 +311,7 @@ public class NumberSkeletonEdgeCaseTests
         var args = new Dictionary<string, object?> { { "n", 0.1234 } };
 
         // Percent with 2 decimal places and always show sign
-        var result = _formatter.FormatMessage("{n, number, ::percent .00 sign-always}", args);
+        var result = _formatter.FormatMessage("{n, number, ::%x100 .00 sign-always}", args);
 
         Assert.StartsWith("+", result);
         Assert.Contains("12.34", result);

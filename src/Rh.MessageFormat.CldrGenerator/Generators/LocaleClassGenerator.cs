@@ -30,12 +30,24 @@ public class LocaleClassGenerator
             OrdinalRuleCode = GeneratePluralRuleCode(_data.OrdinalRules),
             HasOrdinalSuffixes = _data.OrdinalSuffixes != null && _data.OrdinalSuffixes.Count > 0,
             OrdinalSuffixesCode = GenerateOrdinalSuffixesCode(),
+            HasPluralRanges = _data.PluralRanges.Count > 0,
+            PluralRangesCode = GeneratePluralRangesCode(),
             HasCurrencies = _data.Currencies.Count > 0,
             CurrencyArrayCode = GenerateCurrencyArrayCode(),
             HasCurrencyUnitPatterns = _data.CurrencyUnitPatterns.Count > 0,
             CurrencyUnitPatternsCode = GenerateCurrencyUnitPatternsCode(),
             HasCurrencyPattern = !string.IsNullOrEmpty(_data.CurrencyPattern),
             CurrencyPattern = EscapeString(_data.CurrencyPattern ?? string.Empty),
+            HasAccountingPattern = !string.IsNullOrEmpty(_data.AccountingPattern),
+            AccountingPattern = EscapeString(_data.AccountingPattern ?? string.Empty),
+            HasPercentPattern = !string.IsNullOrEmpty(_data.PercentPattern),
+            PercentPattern = EscapeString(_data.PercentPattern ?? string.Empty),
+            HasNumberRangePattern = !string.IsNullOrEmpty(_data.NumberRangePattern),
+            NumberRangePattern = EscapeString(_data.NumberRangePattern ?? string.Empty),
+            HasApproximatelySign = !string.IsNullOrEmpty(_data.ApproximatelySign),
+            ApproximatelySign = EscapeString(_data.ApproximatelySign ?? string.Empty),
+            HasCompactPatterns = _data.CompactPatterns.Count > 0,
+            CompactPatternsCode = GenerateCompactPatternsCode(),
             // Units moved to optional package: Rh.MessageFormat.CldrData.Units
             HasUnits = false,
             UnitDictCode = string.Empty,
@@ -76,7 +88,9 @@ public class LocaleClassGenerator
     private string GeneratePluralRuleCode(Dictionary<string, string> rules)
     {
         if (rules.Count == 0)
+        {
             return string.Empty;
+        }
 
         var sb = new StringBuilder();
         foreach (var (count, rule) in rules.Where(r => r.Key != "other"))
@@ -101,7 +115,9 @@ public class LocaleClassGenerator
                 {
                     var lineContent = line.TrimEnd('\r');
                     if (string.IsNullOrWhiteSpace(lineContent))
+                    {
                         continue;
+                    }
 
                     // Count leading spaces to preserve relative indentation
                     var leadingSpaces = lineContent.Length - lineContent.TrimStart().Length;
@@ -119,10 +135,26 @@ public class LocaleClassGenerator
         return sb.ToString().TrimEnd();
     }
 
+    private string GeneratePluralRangesCode()
+    {
+        var sb = new StringBuilder();
+        foreach (var (key, category) in _data.PluralRanges.OrderBy(r => r.Key, StringComparer.Ordinal))
+        {
+            var separator = key.IndexOf(':');
+            var start = key.Substring(0, separator);
+            var end = key.Substring(separator + 1);
+            sb.AppendLine($"            (\"{EscapeString(start)}\", \"{EscapeString(end)}\") => \"{EscapeString(category)}\",");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
     private string GenerateOrdinalSuffixesCode()
     {
         if (_data.OrdinalSuffixes == null || _data.OrdinalSuffixes.Count == 0)
+        {
             return string.Empty;
+        }
 
         var sb = new StringBuilder();
         foreach (var (category, suffix) in _data.OrdinalSuffixes)
@@ -136,7 +168,9 @@ public class LocaleClassGenerator
     private string GenerateCurrencyArrayCode()
     {
         if (_data.Currencies.Count == 0)
+        {
             return string.Empty;
+        }
 
         var sb = new StringBuilder();
         foreach (var currency in _data.Currencies.Values)
@@ -146,11 +180,15 @@ public class LocaleClassGenerator
             var narrow = EscapeString(currency.NarrowSymbol ?? currency.Symbol ?? currency.Code);
             var displayName = EscapeString(currency.DisplayName ?? currency.Code);
             var one = EscapeString(currency.DisplayNameOne ?? currency.DisplayName ?? currency.Code);
+            var zero = currency.DisplayNameZero != null ? $"\"{EscapeString(currency.DisplayNameZero)}\"" : "null";
+            var two = currency.DisplayNameTwo != null ? $"\"{EscapeString(currency.DisplayNameTwo)}\"" : "null";
             var few = currency.DisplayNameFew != null ? $"\"{EscapeString(currency.DisplayNameFew)}\"" : "null";
             var many = currency.DisplayNameMany != null ? $"\"{EscapeString(currency.DisplayNameMany)}\"" : "null";
             var other = EscapeString(currency.DisplayNameOther ?? currency.DisplayName ?? currency.Code);
 
-            sb.AppendLine($"        new CurrencyData(\"{code}\", \"{symbol}\", \"{narrow}\", \"{displayName}\", \"{one}\", {few}, {many}, \"{other}\"),");
+            sb.AppendLine(zero == "null" && two == "null"
+                ? $"        new CurrencyData(\"{code}\", \"{symbol}\", \"{narrow}\", \"{displayName}\", \"{one}\", {few}, {many}, \"{other}\"),"
+                : $"        new CurrencyData(\"{code}\", \"{symbol}\", \"{narrow}\", \"{displayName}\", {zero}, \"{one}\", {two}, {few}, {many}, \"{other}\"),");
         }
 
         return sb.ToString().TrimEnd();
@@ -159,7 +197,9 @@ public class LocaleClassGenerator
     private string GenerateCurrencyUnitPatternsCode()
     {
         if (_data.CurrencyUnitPatterns.Count == 0)
+        {
             return string.Empty;
+        }
 
         var sb = new StringBuilder();
         foreach (var (category, pattern) in _data.CurrencyUnitPatterns.OrderBy(p => p.Key, StringComparer.Ordinal))
@@ -170,10 +210,28 @@ public class LocaleClassGenerator
         return sb.ToString().TrimEnd();
     }
 
+    private string GenerateCompactPatternsCode()
+    {
+        if (_data.CompactPatterns.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder();
+        foreach (var (key, pattern) in _data.CompactPatterns.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            sb.AppendLine($"            {{ \"{EscapeString(key)}\", \"{EscapeString(pattern)}\" }},");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
     private string GenerateUnitDictCode()
     {
         if (_data.Units.Count == 0)
+        {
             return string.Empty;
+        }
 
         var sb = new StringBuilder();
         foreach (var unit in _data.Units.Values)
@@ -202,7 +260,9 @@ public class LocaleClassGenerator
     private string GenerateDatePatternsCode()
     {
         if (_data.DatePatterns == null)
+        {
             return "default";
+        }
 
         var dp = _data.DatePatterns;
 
@@ -224,7 +284,9 @@ public class LocaleClassGenerator
     private string GenerateListPatternsCode()
     {
         if (_data.ListPatterns.Count == 0)
+        {
             return string.Empty;
+        }
 
         var sb = new StringBuilder();
         foreach (var pattern in _data.ListPatterns.Values)
@@ -244,7 +306,9 @@ public class LocaleClassGenerator
     private string GenerateRelativeTimeDictCode()
     {
         if (_data.RelativeTimeData.Count == 0)
+        {
             return string.Empty;
+        }
 
         var sb = new StringBuilder();
         foreach (var rtData in _data.RelativeTimeData.Values)
@@ -288,14 +352,18 @@ public class LocaleClassGenerator
     private string GenerateQuartersCode()
     {
         if (_data.Quarters == null)
+        {
             return "default";
+        }
 
         var q = _data.Quarters;
 
         string FormatQuarterFormats(LocaleQuarterFormats? formats, string context)
         {
             if (formats == null)
+            {
                 return "default";
+            }
 
             var abbreviated = $"new[] {{ \"{EscapeString(formats.Abbreviated[0])}\", \"{EscapeString(formats.Abbreviated[1])}\", \"{EscapeString(formats.Abbreviated[2])}\", \"{EscapeString(formats.Abbreviated[3])}\" }}";
             var wide = $"new[] {{ \"{EscapeString(formats.Wide[0])}\", \"{EscapeString(formats.Wide[1])}\", \"{EscapeString(formats.Wide[2])}\", \"{EscapeString(formats.Wide[3])}\" }}";
@@ -313,7 +381,9 @@ public class LocaleClassGenerator
     private string GenerateMonthsCode()
     {
         if (_data.Months == null)
+        {
             return "default";
+        }
 
         static string Array(string[]? names) => names == null
             ? "null"
@@ -326,7 +396,9 @@ public class LocaleClassGenerator
     private string GenerateWeekInfoCode()
     {
         if (_data.WeekInfo == null)
+        {
             return "default";
+        }
 
         return $"new WeekData((DayOfWeek){_data.WeekInfo.FirstDay}, {_data.WeekInfo.MinDays})";
     }
@@ -334,7 +406,9 @@ public class LocaleClassGenerator
     private string GenerateIntervalFormatsCode()
     {
         if (_data.IntervalFormats == null || _data.IntervalFormats.Skeletons.Count == 0)
+        {
             return "default";
+        }
 
         var sb = new StringBuilder();
         sb.AppendLine("new IntervalFormatData(");
@@ -356,7 +430,11 @@ public class LocaleClassGenerator
 
     private static string EscapeString(string? value)
     {
-        if (value == null) return "";
+        if (value == null)
+        {
+            return "";
+        }
+
         return value
             .Replace("\\", "\\\\")
             .Replace("\"", "\\\"")

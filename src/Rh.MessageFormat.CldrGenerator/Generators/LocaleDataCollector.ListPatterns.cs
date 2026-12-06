@@ -16,7 +16,10 @@ public partial class LocaleDataCollector
             var listPatternsPath = Path.Combine(localeDir, _config.Paths.ListPatternsFile);
 
             using var doc = await ReadJsonFileOptionalAsync(listPatternsPath, ct);
-            if (doc == null) continue;
+            if (doc == null)
+            {
+                continue;
+            }
 
             var localeData = GetOrCreateLocaleData(locales, normalizedLocale);
 

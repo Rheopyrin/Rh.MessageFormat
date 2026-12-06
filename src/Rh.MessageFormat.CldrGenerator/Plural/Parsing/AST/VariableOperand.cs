@@ -12,7 +12,9 @@ public class VariableOperand : ILeftOperand
     public override bool Equals(object? obj)
     {
         if (obj is VariableOperand op)
+        {
             return op.Operand == Operand;
+        }
 
         return this == obj;
     }

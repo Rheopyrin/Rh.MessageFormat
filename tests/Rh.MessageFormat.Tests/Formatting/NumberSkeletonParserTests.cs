@@ -20,8 +20,8 @@ public class NumberSkeletonParserTests
 
         var result = _formatter.FormatMessage("{n, number, ::%}", args);
 
-        Assert.Contains("50", result);
-        Assert.Contains("%", result);
+        // As in ICU, % does not multiply the value
+        Assert.Equal("0.5%", result);
     }
 
     [Fact]
@@ -81,8 +81,8 @@ public class NumberSkeletonParserTests
 
         var result = _formatter.FormatMessage("{n, number, ::()}", args);
 
-        Assert.Contains("(", result);
-        Assert.Contains(")", result);
+        // As in ICU, parentheses come from the currency accounting pattern; plain numbers keep the minus sign
+        Assert.Equal("-100", result);
     }
 
     [Fact]
@@ -308,8 +308,8 @@ public class NumberSkeletonParserTests
 
         var result = _formatter.FormatMessage("{n, number, ::sign-accounting}", args);
 
-        Assert.Contains("(", result);
-        Assert.Contains(")", result);
+        // As in ICU, parentheses come from the currency accounting pattern; plain numbers keep the minus sign
+        Assert.Equal("-100", result);
     }
 
     [Fact]
@@ -329,8 +329,8 @@ public class NumberSkeletonParserTests
 
         var result = _formatter.FormatMessage("{n, number, ::sign-accounting-always}", args);
 
-        Assert.Contains("(", result);
-        Assert.Contains(")", result);
+        // As in ICU, parentheses come from the currency accounting pattern; plain numbers keep the minus sign
+        Assert.Equal("-100", result);
     }
 
     [Fact]
@@ -608,7 +608,7 @@ public class NumberSkeletonParserTests
     {
         var args = new Dictionary<string, object?> { { "n", 0.1234 } };
 
-        var result = _formatter.FormatMessage("{n, number, ::percent .00}", args);
+        var result = _formatter.FormatMessage("{n, number, ::%x100 .00}", args);
 
         Assert.Contains("12.34", result);
         Assert.Contains("%", result);

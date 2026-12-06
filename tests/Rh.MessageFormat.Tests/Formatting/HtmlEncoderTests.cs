@@ -253,7 +253,7 @@ public class HtmlEncoderTests
     }
 
     [Fact]
-    public void EscapeValues_NumericValue_IsConvertedAndEscaped()
+    public void EscapeValues_NumericValue_IsKeptTyped()
     {
         var values = new Dictionary<string, object?>
         {
@@ -262,7 +262,7 @@ public class HtmlEncoderTests
 
         var result = HtmlEncoder.EscapeValues(values);
 
-        Assert.Equal("42", result["count"]);
+        Assert.Equal(42, result["count"]);
     }
 
     [Fact]
@@ -278,7 +278,7 @@ public class HtmlEncoderTests
         var result = HtmlEncoder.EscapeValues(values);
 
         Assert.Equal("&lt;John&gt;", result["name"]);
-        Assert.Equal("30", result["age"]);
+        Assert.Equal(30, result["age"]);
         Assert.Equal("He said &quot;Hello&quot;", result["quote"]);
     }
 
@@ -307,7 +307,7 @@ public class HtmlEncoderTests
     }
 
     [Fact]
-    public void EscapeValues_BooleanValue_IsConvertedToString()
+    public void EscapeValues_BooleanValue_IsKeptTyped()
     {
         var values = new Dictionary<string, object?>
         {
@@ -316,11 +316,11 @@ public class HtmlEncoderTests
 
         var result = HtmlEncoder.EscapeValues(values);
 
-        Assert.Equal("True", result["flag"]);
+        Assert.Equal(true, result["flag"]);
     }
 
     [Fact]
-    public void EscapeValues_DateValue_IsConvertedToString()
+    public void EscapeValues_DateValue_IsKeptTyped()
     {
         var date = new System.DateTime(2024, 12, 25);
         var values = new Dictionary<string, object?>
@@ -330,8 +330,7 @@ public class HtmlEncoderTests
 
         var result = HtmlEncoder.EscapeValues(values);
 
-        Assert.NotNull(result["date"]);
-        Assert.IsType<string>(result["date"]);
+        Assert.Equal(date, result["date"]);
     }
 
     #endregion

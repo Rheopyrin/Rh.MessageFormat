@@ -128,7 +128,9 @@ public class SpelloutCodeGenerator
     {
         var ruleSets = await RbnfRulesReader.ReadAsync(jsonFile, "SpelloutRules", ct);
         if (ruleSets == null)
+        {
             return null;
+        }
 
         var result = new SpelloutFileData();
         foreach (var (ruleSetName, rules) in ruleSets)

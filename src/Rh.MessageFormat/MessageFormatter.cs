@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -72,6 +73,14 @@ public class MessageFormatter : IMessageFormatter
     private readonly ConcurrentLru<UInt128, ParsedMessage>? _parseCache;
 
     /// <summary>
+    ///     Snapshot of the option values used on every call.
+    /// </summary>
+    private readonly string? _fallbackLocale;
+    private readonly ICldrDataProvider _cldrDataProvider;
+    private readonly bool _requireAllVariables;
+    private readonly bool _ignoreTag;
+
+    /// <summary>
     ///     Shared empty arguments dictionary for messages without variables.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, object?> EmptyArgs =
@@ -89,7 +98,7 @@ public class MessageFormatter : IMessageFormatter
     ///     The target locale for formatting (e.g., "en", "en-US", "de-DE").
     ///     If null, uses the DefaultFallbackLocale from options.
     /// </param>
-    public MessageFormatter(string locale)
+    public MessageFormatter(string? locale)
         : this(locale, MessageFormatterOptions.Default)
     {
     }
@@ -99,32 +108,48 @@ public class MessageFormatter : IMessageFormatter
     ///     with the specified options and locale.
     /// </summary>
     /// <param name="options">
-    ///     The formatter options.
+    ///     The formatter options. The values are copied: changing the options after the formatter
+    ///     is created has no effect on it.
     /// </param>
     /// <param name="locale">
     ///     The target locale for formatting (e.g., "en", "en-US", "de-DE").
-    ///     If null, uses the DefaultFallbackLocale from options.
+    ///     If null, uses the DefaultFallbackLocale from options, or the current culture when no
+    ///     fallback locale is set.
     /// </param>
-    public MessageFormatter(string locale, IMessageFormatterOptions options)
+    public MessageFormatter(string? locale, IMessageFormatterOptions options)
     {
-        _locale = locale;
         _options = options ?? throw new ArgumentNullException(nameof(options));
-        _parser = new MessageParser();
+        _cldrDataProvider = _options.CldrDataProvider ??
+                            throw new ArgumentException("The CLDR data provider is not set.", nameof(options));
+        _fallbackLocale = _options.DefaultFallbackLocale;
+        _requireAllVariables = _options.RequireAllVariables;
+        _ignoreTag = _options.IgnoreTag;
 
-        _culture = _options.CultureInfoCache.GetCulture(locale);
+        _locale = locale ?? _fallbackLocale ?? GetCurrentCultureLocale();
+        if (_options.MaxNestingDepth < 1)
+        {
+            throw new ArgumentException("The maximum nesting depth must be at least 1.", nameof(options));
+        }
 
-        var localeData = ResolveLocaleData(locale, _options.DefaultFallbackLocale);
+        _parser = new MessageParser(_options.MaxNestingDepth);
+
+        _culture = _options.CultureInfoCache.GetCulture(_locale);
+
+        var localeData = ResolveLocaleData(_locale, _fallbackLocale);
         _pluralizer = GetPluralizer(localeData);
         _ordinalizer = GetOrdinalizer(localeData);
 
-        // Initialize formatters and handlers dictionaries once
-        _formatters = _options.CustomFormatters.Count > 0 ? _options.CustomFormatters.AsReadOnly() : null;
-        _tagHandlers = _options.TagHandlers.Count > 0 ? _options.TagHandlers.AsReadOnly() : null;
+        // Copy formatters and handlers, so later changes to the options don't affect this
+        // instance and lookups are safe while other threads format.
+        _formatters = Freeze(_options.CustomFormatters);
+        _tagHandlers = Freeze(_options.TagHandlers);
 
         // Initialize parser cache if enabled
-        if (_options.ParserCache.Enabled)
+        var cacheOptions = _options.ParserCache;
+        if (cacheOptions is { Enabled: true, MaxCapacity: > 0 })
         {
-            _parseCache = new ConcurrentLru<UInt128, ParsedMessage>(_options.ParserCache.MaxCapacity);
+            // ConcurrentLru needs a capacity of at least 3.
+            _parseCache = new ConcurrentLru<UInt128, ParsedMessage>(Math.Max(3, cacheOptions.MaxCapacity));
         }
     }
 
@@ -147,32 +172,7 @@ public class MessageFormatter : IMessageFormatter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string FormatMessage(string pattern, IReadOnlyDictionary<string, object?> args)
     {
-        var ignoreTag = _options.IgnoreTag;
-        var message = _parseCache != null
-            ? _parseCache.GetOrAdd(GetPatternHash(pattern, ignoreTag), _ => _parser.Parse(pattern, ignoreTag))
-            : _parser.Parse(pattern, ignoreTag);
-
-        var output = StringBuilderPool.Get();
-        try
-        {
-            var ctx = new FormatterContext(
-                args,
-                _culture,
-                _locale,
-                _options.DefaultFallbackLocale,
-                _options.CldrDataProvider,
-                _pluralizer,
-                _ordinalizer,
-                _formatters,
-                _tagHandlers,
-                _options.RequireAllVariables);
-            message.Format(ref ctx, output);
-            return output.ToString();
-        }
-        finally
-        {
-            StringBuilderPool.Return(output);
-        }
+        return FormatCore(pattern, args, _ignoreTag);
     }
 
     /// <summary>
@@ -219,7 +219,9 @@ public class MessageFormatter : IMessageFormatter
         string pattern, T args)
     {
         if (args is IReadOnlyDictionary<string, object?> dictionaryArgs)
+        {
             return FormatMessage(pattern, dictionaryArgs);
+        }
 
         return FormatMessage(pattern, VariableFlattener.ObjectToDictionary(args));
     }
@@ -332,7 +334,9 @@ public class MessageFormatter : IMessageFormatter
         string pattern, T values)
     {
         if (values is IReadOnlyDictionary<string, object?> dictionaryValues)
+        {
             return FormatComplexMessage(pattern, dictionaryValues);
+        }
 
         return FormatComplexMessage(pattern, VariableFlattener.ObjectToDictionary(values));
     }
@@ -393,31 +397,7 @@ public class MessageFormatter : IMessageFormatter
         var escapedValues = HtmlEncoder.EscapeValues(values);
 
         // Parse with ignoreTag=true to preserve HTML tags as literal text
-        var message = _parseCache != null
-            ? _parseCache.GetOrAdd(GetPatternHash(pattern, ignoreTag: true), _ => _parser.Parse(pattern, ignoreTag: true))
-            : _parser.Parse(pattern, ignoreTag: true);
-
-        var output = StringBuilderPool.Get();
-        try
-        {
-            var ctx = new FormatterContext(
-                escapedValues,
-                _culture,
-                _locale,
-                _options.DefaultFallbackLocale,
-                _options.CldrDataProvider,
-                _pluralizer,
-                _ordinalizer,
-                _formatters,
-                _tagHandlers,
-                _options.RequireAllVariables);
-            message.Format(ref ctx, output);
-            return output.ToString();
-        }
-        finally
-        {
-            StringBuilderPool.Return(output);
-        }
+        return FormatCore(pattern, escapedValues, ignoreTag: true, htmlMode: true);
     }
 
     /// <summary>
@@ -466,7 +446,9 @@ public class MessageFormatter : IMessageFormatter
         string pattern, T values)
     {
         if (values is IReadOnlyDictionary<string, object?> dictionaryValues)
+        {
             return FormatHtmlMessage(pattern, dictionaryValues);
+        }
 
         return FormatHtmlMessage(pattern, VariableFlattener.ObjectToDictionary(values));
     }
@@ -505,6 +487,77 @@ public class MessageFormatter : IMessageFormatter
     #region Methods
 
     /// <summary>
+    ///     Parses (or takes from the cache) and formats a message.
+    ///     Every error, including one thrown by a custom formatter or a tag handler, is reported as a
+    ///     <see cref="MessageFormatterException"/> whose <see cref="Exception.InnerException"/> is the original.
+    /// </summary>
+    private string FormatCore(string pattern, IReadOnlyDictionary<string, object?> args, bool ignoreTag, bool htmlMode = false)
+    {
+        if (pattern == null)
+        {
+            throw new ArgumentNullException(nameof(pattern));
+        }
+
+        args ??= EmptyArgs;
+
+        var output = StringBuilderPool.Get();
+        try
+        {
+            var message = _parseCache != null
+                ? _parseCache.GetOrAdd(GetPatternHash(pattern, ignoreTag), _ => _parser.Parse(pattern, ignoreTag))
+                : _parser.Parse(pattern, ignoreTag);
+
+            var ctx = new FormatterContext(
+                args,
+                _culture,
+                _locale,
+                _fallbackLocale,
+                _cldrDataProvider,
+                _pluralizer,
+                _ordinalizer,
+                _formatters,
+                _tagHandlers,
+                _requireAllVariables);
+            ctx.HtmlMode = htmlMode;
+            message.Format(ref ctx, output);
+            return output.ToString();
+        }
+        catch (Exception ex) when (ex is not MessageFormatterException)
+        {
+            throw new MessageFormatterException($"Failed to format the message: {ex.Message}", ex);
+        }
+        finally
+        {
+            StringBuilderPool.Return(output);
+        }
+    }
+
+    /// <summary>
+    ///     Copies a dictionary of options into a frozen dictionary with the same key comparer.
+    /// </summary>
+    private static IReadOnlyDictionary<string, T>? Freeze<T>(IDictionary<string, T>? source)
+    {
+        if (source == null || source.Count == 0)
+        {
+            return null;
+        }
+
+        var comparer = source is Dictionary<string, T> dictionary
+            ? dictionary.Comparer
+            : StringComparer.OrdinalIgnoreCase;
+        return source.ToFrozenDictionary(comparer);
+    }
+
+    /// <summary>
+    ///     Gets the current culture name, or "en" for the invariant culture.
+    /// </summary>
+    private static string GetCurrentCultureLocale()
+    {
+        var name = CultureInfo.CurrentCulture.Name;
+        return string.IsNullOrEmpty(name) ? "en" : name;
+    }
+
+    /// <summary>
     ///     Resolves locale data using the fallback chain: exact → base → fallback locale.
     ///     Throws <see cref="InvalidLocaleException"/> if no locale data can be resolved.
     /// </summary>
@@ -513,28 +566,37 @@ public class MessageFormatter : IMessageFormatter
     /// </exception>
     private ICldrLocaleData ResolveLocaleData(string locale, string? fallbackLocale)
     {
-        var provider = _options.CldrDataProvider;
+        var provider = _cldrDataProvider;
 
         // 1. Try exact match (e.g., "en-GB")
         if (provider.TryGetLocaleData(locale, out var data) && data != null)
+        {
             return data;
+        }
 
         // 2. Try base locale (e.g., "en-GB" → "en")
         var dashIndex = locale.IndexOf('-');
-        if (dashIndex < 0) dashIndex = locale.IndexOf('_');
+        if (dashIndex < 0)
+        {
+            dashIndex = locale.IndexOf('_');
+        }
 
         if (dashIndex > 0)
         {
             var baseLocale = locale.Substring(0, dashIndex);
             if (provider.TryGetLocaleData(baseLocale, out data) && data != null)
+            {
                 return data;
+            }
         }
 
         // 3. Try fallback locale if configured
         if (fallbackLocale != null && !locale.Equals(fallbackLocale, StringComparison.OrdinalIgnoreCase))
         {
             if (provider.TryGetLocaleData(fallbackLocale, out data) && data != null)
+            {
                 return data;
+            }
         }
 
         // 4. No locale resolved - throw exception

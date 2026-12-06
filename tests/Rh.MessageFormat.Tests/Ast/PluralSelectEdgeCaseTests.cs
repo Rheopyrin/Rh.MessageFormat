@@ -362,7 +362,7 @@ public class PluralSelectEdgeCaseTests
             "{count, plural, one {# item} other {# items}}",
             args);
 
-        Assert.Equal("1000000 items", result);
+        Assert.Equal("1,000,000 items", result);
     }
 
     [Fact]

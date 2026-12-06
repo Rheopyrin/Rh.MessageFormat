@@ -157,7 +157,19 @@ public class MessageFormatterOptionsTests
     [Fact]
     public void Formatter_WithNullOptions_ThrowsException()
     {
-        Assert.Throws<ArgumentNullException>(() => new MessageFormatter(null!));
+        Assert.Throws<ArgumentNullException>(() => new MessageFormatter("en", null!));
+    }
+
+    [Fact]
+    public void Formatter_WithNullLocale_UsesFallbackLocale()
+    {
+        var options = TestOptions.WithEnglish();
+        options.DefaultFallbackLocale = "en";
+
+        var formatter = new MessageFormatter(null, options);
+
+        Assert.Equal("1 item", formatter.FormatMessage("{n, plural, one {# item} other {# items}}",
+            new Dictionary<string, object?> { ["n"] = 1 }));
     }
 
     [Fact]

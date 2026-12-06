@@ -48,13 +48,17 @@ public class DateRangeCodeGenerator
             var normalizedLocale = LocaleFilter.Normalize(localeName);
 
             if (!LocaleFilter.IsSupported(normalizedLocale))
+            {
                 continue;
+            }
 
             try
             {
                 var data = await CollectDateRangeDataAsync(localeDir, ct);
                 if (data == null || string.IsNullOrEmpty(data.FallbackPattern))
+                {
                     continue;
+                }
 
                 var className = GetClassName(normalizedLocale);
                 var code = GenerateDateRangeClass(normalizedLocale, className, data);
@@ -79,7 +83,9 @@ public class DateRangeCodeGenerator
     private IEnumerable<string> GetSupportedLocaleDirectories(string basePath)
     {
         if (!Directory.Exists(basePath))
+        {
             return Enumerable.Empty<string>();
+        }
 
         return Directory.GetDirectories(basePath)
             .Where(d =>
@@ -95,14 +101,18 @@ public class DateRangeCodeGenerator
     {
         var gregorianPath = Path.Combine(localeDir, _config.Paths.DatePatternsFile);
         if (!File.Exists(gregorianPath))
+        {
             return null;
+        }
 
         var json = await File.ReadAllTextAsync(gregorianPath, ct);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
         if (!root.TryGetProperty("main", out var main))
+        {
             return null;
+        }
 
         foreach (var localeProperty in main.EnumerateObject())
         {
@@ -133,7 +143,9 @@ public class DateRangeCodeGenerator
         foreach (var skeletonProp in element.EnumerateObject())
         {
             if (skeletonProp.Name == "intervalFormatFallback")
+            {
                 continue;
+            }
 
             var skeleton = skeletonProp.Name;
             var patterns = new Dictionary<char, string>();

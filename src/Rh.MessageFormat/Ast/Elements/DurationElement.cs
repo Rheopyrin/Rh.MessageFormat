@@ -1,7 +1,13 @@
 using System;
-using System.Runtime.CompilerServices;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using Rh.MessageFormat.Formatting.Duration;
+using Rh.MessageFormat.Formatting.Formatters;
+using Rh.MessageFormat.Formatting.Numbers;
+using Rh.MessageFormat.Pools;
+using static Rh.MessageFormat.Constants;
+using static Rh.MessageFormat.Constants.List;
 
 namespace Rh.MessageFormat.Ast.Elements;
 
@@ -11,12 +17,12 @@ namespace Rh.MessageFormat.Ast.Elements;
 internal enum DurationStyle
 {
     /// <summary>
-    /// Long format: "1 hour 30 minutes"
+    /// Long format: "1 hour, 30 minutes"
     /// </summary>
     Long,
 
     /// <summary>
-    /// Short format: "1 hr 30 min"
+    /// Short format: "1 hr, 30 min"
     /// </summary>
     Short,
 
@@ -34,12 +40,26 @@ internal enum DurationStyle
 /// <summary>
 /// Represents a duration format element: {d, duration} or {d, duration, style}
 /// Formats TimeSpan, double (seconds), or ISO 8601 duration strings to localized human-readable strings.
+/// The long, short and narrow styles use the locale's CLDR duration units and unit list pattern, as ICU's
+/// MeasureFormat does ("1 hour, 30 minutes", "1 Stunde, 30 Minuten"); a negative duration shows its sign on
+/// the first unit.
 /// </summary>
 internal sealed class DurationElement : MessageElement
 {
+    private static readonly string[] UnitOrder =
+    {
+        DurationUnitFormat.Units.YEAR, DurationUnitFormat.Units.MONTH, DurationUnitFormat.Units.DAY,
+        DurationUnitFormat.Units.HOUR, DurationUnitFormat.Units.MINUTE, DurationUnitFormat.Units.SECOND
+    };
+
+    private const string DefaultTemplate = Constants.Duration.DefaultTemplate;
+
     private readonly string _variable;
     private readonly DurationStyle _style;
     private readonly string? _customFormat;
+
+    // The template split into literals (Unit == null) and unit placeholders
+    private readonly (string? Unit, string Text)[] _segments;
 
     public DurationElement(string variable, DurationStyle style, SourceSpan location)
         : base(location)
@@ -47,6 +67,7 @@ internal sealed class DurationElement : MessageElement
         _variable = variable;
         _style = style;
         _customFormat = null;
+        _segments = ParseTemplate(DefaultTemplate);
     }
 
     public DurationElement(string variable, string customFormat, SourceSpan location)
@@ -55,69 +76,284 @@ internal sealed class DurationElement : MessageElement
         _variable = variable;
         _style = DurationStyle.Long;
         _customFormat = customFormat;
+        _segments = ParseTemplate(customFormat);
     }
 
-    public string Variable
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _variable;
-    }
+    public string Variable => _variable;
 
-    public DurationStyle Style
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _style;
-    }
+    public DurationStyle Style => _style;
 
-    public string? CustomFormat
-    {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _customFormat;
-    }
+    public string? CustomFormat => _customFormat;
 
     public override ElementType Type => ElementType.Duration;
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public override void Format(ref FormatterContext ctx, StringBuilder output)
     {
-        var value = ctx.GetValue(_variable);
-        var seconds = ConvertToSeconds(value);
+        var seconds = ConvertToSeconds(ctx.GetValue(_variable));
 
-        var styleStr = _style switch
+        if (_style == DurationStyle.Timer)
         {
-            DurationStyle.Short => DurationUnitFormat.Styles.SHORT,
-            DurationStyle.Narrow => DurationUnitFormat.Styles.NARROW,
-            DurationStyle.Timer => DurationUnitFormat.Styles.TIMER,
-            _ => DurationUnitFormat.Styles.LONG
-        };
-
-        var options = new DurationUnitFormatOptions
-        {
-            Style = styleStr,
-            Format = GetFormatTemplate(styleStr)
-        };
-
-        if (_customFormat != null)
-        {
-            options.Format = _customFormat;
+            var timer = new DurationUnitFormat(ctx.Locale, new DurationUnitFormatOptions
+            {
+                Style = DurationUnitFormat.Styles.TIMER,
+                Format = Constants.Duration.TimerTemplate
+            });
+            output.Append(ctx.TransformDigits(timer.Format(seconds)));
+            return;
         }
 
-        var formatter = new DurationUnitFormat(ctx.Locale, options);
-        var formatted = formatter.Format(seconds);
-        output.Append(formatted);
+        var width = _style switch
+        {
+            DurationStyle.Short => Styles.Short,
+            DurationStyle.Narrow => Styles.Narrow,
+            _ => Styles.Long
+        };
+
+        var negative = seconds < 0;
+        var buckets = SplitInBuckets(Math.Abs(seconds));
+
+        output.Append(_customFormat == null
+            ? FormatList(buckets, negative, width, ref ctx)
+            : FormatTemplate(buckets, negative, width, ref ctx));
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string GetFormatTemplate(string style)
+    /// <summary>
+    /// The non-zero units joined with the locale's unit list pattern; "0 seconds" for a zero duration.
+    /// </summary>
+    private string FormatList(long[] buckets, bool negative, string width, ref FormatterContext ctx)
     {
-        return style switch
+        var items = new List<string>(UnitOrder.Length);
+        for (var i = 0; i < UnitOrder.Length; i++)
         {
-            DurationUnitFormat.Styles.TIMER => "{hours}:{minutes}:{seconds}",
-            _ => "{years} {months} {days} {hours} {minutes} {seconds}"
+            if (buckets[i] != 0 && HasUnit(UnitOrder[i]))
+            {
+                items.Add(FormatUnit(UnitOrder[i], buckets[i], negative && items.Count == 0, width, ref ctx));
+            }
+        }
+
+        if (items.Count == 0)
+        {
+            return FormatUnit(LowestUnit(), 0, false, width, ref ctx);
+        }
+
+        var listWidth = width switch
+        {
+            Styles.Short => WidthTypes.Short,
+            Styles.Narrow => WidthTypes.Narrow,
+            _ => WidthTypes.Long
+        };
+
+        var patterns = ListPatternMetadata.GetPatterns(ref ctx, StyleTypes.Unit, listWidth);
+        return ListElement.JoinItems(patterns, items);
+    }
+
+    /// <summary>
+    /// A custom template ("{hours}:{minutes}"): zero units are left out and the whitespace around them collapses.
+    /// </summary>
+    private string FormatTemplate(long[] buckets, bool negative, string width, ref FormatterContext ctx)
+    {
+        var parts = new List<(bool IsLiteral, string Text)>(_segments.Length);
+        var signShown = false;
+
+        foreach (var (unit, text) in _segments)
+        {
+            if (unit == null)
+            {
+                parts.Add((true, text));
+                continue;
+            }
+
+            var value = buckets[Array.IndexOf(UnitOrder, unit)];
+            if (value != 0)
+            {
+                parts.Add((false, FormatUnit(unit, value, negative && !signShown, width, ref ctx)));
+                signShown = true;
+            }
+        }
+
+        var sb = StringBuilderPool.Get();
+        try
+        {
+            var previousBlank = true;
+            var pendingBlank = string.Empty;
+            var anyValue = false;
+
+            foreach (var (isLiteral, text) in parts)
+            {
+                if (isLiteral && string.IsNullOrWhiteSpace(text))
+                {
+                    if (!previousBlank)
+                    {
+                        pendingBlank = text;
+                        previousBlank = true;
+                    }
+                    continue;
+                }
+
+                sb.Append(pendingBlank);
+                pendingBlank = string.Empty;
+                sb.Append(text);
+                previousBlank = false;
+                anyValue |= !isLiteral;
+            }
+
+            if (!anyValue)
+            {
+                return FormatUnit(LowestUnit(), 0, false, width, ref ctx);
+            }
+
+            return sb.ToString();
+        }
+        finally
+        {
+            StringBuilderPool.Return(sb);
+        }
+    }
+
+    /// <summary>
+    /// Formats one unit with the locale's CLDR pattern ("{0} hours"), or English names without CLDR data.
+    /// </summary>
+    private static string FormatUnit(string unit, long value, bool negative, string width, ref FormatterContext ctx)
+    {
+        var quantity = DecimalQuantity.FromLong(negative ? -value : value);
+        var operands = quantity.ToPluralOperands(0);
+        var number = NumberElement.FormatInteger(quantity, ref ctx);
+
+        if (UnitMetadata.TryGetUnitPattern(ref ctx, Units.DurationPrefix + unit, width, operands, out var pattern))
+        {
+            return pattern.Replace(Placeholders.First, number);
+        }
+
+        return GetEnglishPattern(unit, value == 1, width).Replace(Placeholders.First, number);
+    }
+
+    private static string GetEnglishPattern(string unit, bool one, string width)
+    {
+        return width switch
+        {
+            Styles.Narrow => unit switch
+            {
+                DurationUnitFormat.Units.YEAR => Constants.Duration.FallbackPatterns.NarrowYear,
+                DurationUnitFormat.Units.MONTH => Constants.Duration.FallbackPatterns.NarrowMonth,
+                DurationUnitFormat.Units.DAY => Constants.Duration.FallbackPatterns.NarrowDay,
+                DurationUnitFormat.Units.HOUR => Constants.Duration.FallbackPatterns.NarrowHour,
+                DurationUnitFormat.Units.MINUTE => Constants.Duration.FallbackPatterns.NarrowMinute,
+                _ => Constants.Duration.FallbackPatterns.NarrowSecond
+            },
+            Styles.Short => unit switch
+            {
+                DurationUnitFormat.Units.YEAR => one ? Constants.Duration.FallbackPatterns.ShortYear : Constants.Duration.FallbackPatterns.ShortYears,
+                DurationUnitFormat.Units.MONTH => one ? Constants.Duration.FallbackPatterns.ShortMonth : Constants.Duration.FallbackPatterns.ShortMonths,
+                DurationUnitFormat.Units.DAY => one ? Constants.Duration.FallbackPatterns.ShortDay : Constants.Duration.FallbackPatterns.ShortDays,
+                DurationUnitFormat.Units.HOUR => Constants.Duration.FallbackPatterns.ShortHour,
+                DurationUnitFormat.Units.MINUTE => Constants.Duration.FallbackPatterns.ShortMinute,
+                _ => Constants.Duration.FallbackPatterns.ShortSecond
+            },
+            _ => one
+                ? Constants.Duration.FallbackPatterns.LongPrefix + unit
+                : string.Concat(Constants.Duration.FallbackPatterns.LongPrefix, unit, Constants.Duration.FallbackPatterns.PluralSuffix)
         };
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool HasUnit(string unit)
+    {
+        foreach (var (segmentUnit, _) in _segments)
+        {
+            if (segmentUnit == unit)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private string LowestUnit()
+    {
+        for (var i = UnitOrder.Length - 1; i >= 0; i--)
+        {
+            if (HasUnit(UnitOrder[i]))
+            {
+                return UnitOrder[i];
+            }
+        }
+        return DurationUnitFormat.Units.SECOND;
+    }
+
+    /// <summary>
+    /// Splits a non-negative number of seconds into the units the template uses, largest first.
+    /// Units the template leaves out carry into the next smaller one.
+    /// </summary>
+    private long[] SplitInBuckets(double seconds)
+    {
+        var buckets = new long[UnitOrder.Length];
+        for (var i = 0; i < UnitOrder.Length; i++)
+        {
+            if (!HasUnit(UnitOrder[i]))
+            {
+                continue;
+            }
+
+            var unitSeconds = DurationUnitFormat.SecondsIn.Get(UnitOrder[i]);
+            buckets[i] = (long)(seconds / unitSeconds);
+            seconds %= unitSeconds;
+        }
+        return buckets;
+    }
+
+    private static (string? Unit, string Text)[] ParseTemplate(string template)
+    {
+        var segments = new List<(string?, string)>();
+        var literal = new StringBuilder();
+        var pos = 0;
+
+        while (pos < template.Length)
+        {
+            if (template[pos] == '{')
+            {
+                var close = template.IndexOf('}', pos + 1);
+                if (close > pos)
+                {
+                    var unit = NormalizeUnit(template.Substring(pos + 1, close - pos - 1));
+                    if (unit != null)
+                    {
+                        if (literal.Length > 0)
+                        {
+                            segments.Add((null, literal.ToString()));
+                            literal.Clear();
+                        }
+                        segments.Add((unit, string.Empty));
+                        pos = close + 1;
+                        continue;
+                    }
+                }
+            }
+
+            literal.Append(template[pos]);
+            pos++;
+        }
+
+        if (literal.Length > 0)
+        {
+            segments.Add((null, literal.ToString()));
+        }
+
+        return segments.ToArray();
+    }
+
+    private static string? NormalizeUnit(string name)
+    {
+        return name.ToLowerInvariant() switch
+        {
+            DurationUnitFormat.Units.SECOND or Constants.Duration.PluralNames.Seconds => DurationUnitFormat.Units.SECOND,
+            DurationUnitFormat.Units.MINUTE or Constants.Duration.PluralNames.Minutes => DurationUnitFormat.Units.MINUTE,
+            DurationUnitFormat.Units.HOUR or Constants.Duration.PluralNames.Hours => DurationUnitFormat.Units.HOUR,
+            DurationUnitFormat.Units.DAY or Constants.Duration.PluralNames.Days => DurationUnitFormat.Units.DAY,
+            DurationUnitFormat.Units.MONTH or Constants.Duration.PluralNames.Months => DurationUnitFormat.Units.MONTH,
+            DurationUnitFormat.Units.YEAR or Constants.Duration.PluralNames.Years => DurationUnitFormat.Units.YEAR,
+            _ => null
+        };
+    }
+
     private static double ConvertToSeconds(object? value)
     {
         return value switch
@@ -136,11 +372,12 @@ internal sealed class DurationElement : MessageElement
             ulong ul => ul,
             ushort us => us,
             string str => ParseDurationString(str),
-            _ => double.TryParse(value.ToString(), out var result) ? result : 0
+            IFormattable formattable => double.TryParse(formattable.ToString(null, CultureInfo.InvariantCulture),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out var result) ? result : 0,
+            _ => double.TryParse(value.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0
         };
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static double ParseDurationString(string str)
     {
         // Try parsing as ISO 8601 duration (e.g., "PT1H30M")
@@ -149,8 +386,8 @@ internal sealed class DurationElement : MessageElement
             return seconds;
         }
 
-        // Try parsing as plain number
-        if (double.TryParse(str, out var result))
+        // Try parsing as plain number of seconds, independent of the current culture
+        if (double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var result))
         {
             return result;
         }

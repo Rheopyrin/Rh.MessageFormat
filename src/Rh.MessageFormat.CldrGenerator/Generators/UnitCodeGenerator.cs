@@ -48,13 +48,17 @@ public class UnitCodeGenerator
             var normalizedLocale = LocaleFilter.Normalize(localeName);
 
             if (!LocaleFilter.IsSupported(normalizedLocale))
+            {
                 continue;
+            }
 
             try
             {
                 var data = await CollectUnitDataAsync(localeDir, ct);
                 if (data == null || data.Count == 0)
+                {
                     continue;
+                }
 
                 var className = GetClassName(normalizedLocale);
                 var code = GenerateUnitClass(normalizedLocale, className, data);
@@ -79,7 +83,9 @@ public class UnitCodeGenerator
     private IEnumerable<string> GetSupportedLocaleDirectories(string basePath)
     {
         if (!Directory.Exists(basePath))
+        {
             return Enumerable.Empty<string>();
+        }
 
         return Directory.GetDirectories(basePath)
             .Where(d =>
@@ -95,14 +101,18 @@ public class UnitCodeGenerator
     {
         var unitsPath = Path.Combine(localeDir, _config.Paths.UnitsFile);
         if (!File.Exists(unitsPath))
+        {
             return null;
+        }
 
         var json = await File.ReadAllTextAsync(unitsPath, ct);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
         if (!root.TryGetProperty("main", out var main))
+        {
             return null;
+        }
 
         var result = new Dictionary<string, LocaleUnitData>();
 
@@ -122,15 +132,33 @@ public class UnitCodeGenerator
     private void ProcessUnitWidth(JsonElement unitsObj, string width, Dictionary<string, LocaleUnitData> result)
     {
         if (!unitsObj.TryGetProperty(width, out var widthObj))
+        {
             return;
+        }
 
         foreach (var unitProperty in widthObj.EnumerateObject())
         {
             var unitId = unitProperty.Name;
-            // Skip compound and power units
-            if (unitId.StartsWith("per") || unitId.StartsWith("times") || unitId.StartsWith("power") ||
-                unitId == "coordinateUnit" || unitId == "durationUnit")
+
+            // The "per" compound pattern ("{0}/{1}") is kept as a pseudo-unit for per-measure-unit
+            if (unitId == "per")
+            {
+                if (unitProperty.Value.TryGetProperty("compoundUnitPattern", out var compound))
+                {
+                    if (!result.TryGetValue(unitId, out var perData))
+                    {
+                        perData = new LocaleUnitData { Id = unitId };
+                        result[unitId] = perData;
+                    }
+                    perData.Patterns[$"{width}:compound"] = compound.GetString() ?? "";
+                }
                 continue;
+            }
+
+            if (!IsSimpleUnit(unitId))
+            {
+                continue;
+            }
 
             if (!result.TryGetValue(unitId, out var unitData))
             {
@@ -141,7 +169,9 @@ public class UnitCodeGenerator
             var unitElement = unitProperty.Value;
 
             if (unitElement.TryGetProperty("displayName", out var displayName))
+            {
                 unitData.DisplayName ??= displayName.GetString();
+            }
 
             foreach (var count in new[] { "zero", "one", "two", "few", "many", "other" })
             {
@@ -150,7 +180,24 @@ public class UnitCodeGenerator
                     unitData.Patterns[$"{width}:{count}"] = pattern.GetString() ?? "";
                 }
             }
+
+            // "{0}/h": the unit as a denominator (per-measure-unit/hour)
+            if (unitElement.TryGetProperty("perUnitPattern", out var perUnitPattern))
+            {
+                unitData.Patterns[$"{width}:per"] = perUnitPattern.GetString() ?? "";
+            }
         }
+    }
+
+    /// <summary>
+    /// True for a measure unit ("power-watt", "length-meter"). False for the compound patterns
+    /// ("per", "times", "power2", "power3"), SI prefix patterns ("10p3", "1024p1"),
+    /// "coordinateUnit" and the duration unit patterns.
+    /// </summary>
+    internal static bool IsSimpleUnit(string unitId)
+    {
+        return unitId.Length > 0 && !char.IsDigit(unitId[0]) && unitId.Contains('-') &&
+               unitId != "coordinateUnit" && !unitId.StartsWith("durationUnit");
     }
 
     private string GenerateUnitClass(string locale, string className, Dictionary<string, LocaleUnitData> data)
@@ -186,7 +233,9 @@ public class UnitCodeGenerator
         foreach (var (unitId, unitData) in data.OrderBy(kvp => kvp.Key))
         {
             if (unitData.Patterns.Count == 0)
+            {
                 continue;
+            }
 
             sb.AppendLine($"            {{ \"{unitId}\", new UnitData(");
             sb.AppendLine($"                \"{EscapeString(unitId)}\",");

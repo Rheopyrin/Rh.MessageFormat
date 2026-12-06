@@ -216,7 +216,10 @@ public class GeneratedCodeCompilationTests : IDisposable
 
     private static string GetCompilationErrorMessage(CompilationResult result)
     {
-        if (result.Success) return string.Empty;
+        if (result.Success)
+        {
+            return string.Empty;
+        }
 
         var errors = result.Errors.Select(e => e.ToString());
         return $"Compilation failed with errors:\n{string.Join("\n", errors)}";

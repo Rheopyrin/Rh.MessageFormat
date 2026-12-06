@@ -71,9 +71,21 @@ public class MockCldrLocaleData : ICldrLocaleData
             var n = ctx.I;
             var mod10 = n % 10;
             var mod100 = n % 100;
-            if (mod10 == 1 && mod100 != 11) return "one";
-            if (mod10 == 2 && mod100 != 12) return "two";
-            if (mod10 == 3 && mod100 != 13) return "few";
+            if (mod10 == 1 && mod100 != 11)
+            {
+                return "one";
+            }
+
+            if (mod10 == 2 && mod100 != 12)
+            {
+                return "two";
+            }
+
+            if (mod10 == 3 && mod100 != 13)
+            {
+                return "few";
+            }
+
             return "other";
         };
     }
@@ -621,12 +633,32 @@ public class MockCldrLocaleData : ICldrLocaleData
             .WithNumberingSystem("arab")
             .WithPluralRule(ctx =>
             {
-                if (ctx.N == 0) return "zero";
-                if (ctx.N == 1) return "one";
-                if (ctx.N == 2) return "two";
+                if (ctx.N == 0)
+                {
+                    return "zero";
+                }
+
+                if (ctx.N == 1)
+                {
+                    return "one";
+                }
+
+                if (ctx.N == 2)
+                {
+                    return "two";
+                }
+
                 var mod100 = ctx.I % 100;
-                if (mod100 >= 3 && mod100 <= 10) return "few";
-                if (mod100 >= 11 && mod100 <= 99) return "many";
+                if (mod100 >= 3 && mod100 <= 10)
+                {
+                    return "few";
+                }
+
+                if (mod100 >= 11 && mod100 <= 99)
+                {
+                    return "many";
+                }
+
                 return "other";
             });
     }

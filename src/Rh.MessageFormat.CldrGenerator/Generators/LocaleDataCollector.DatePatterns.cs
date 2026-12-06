@@ -19,7 +19,10 @@ public partial class LocaleDataCollector
             var gregorianPath = Path.Combine(localeDir, _config.Paths.DatePatternsFile);
 
             using var doc = await ReadJsonFileOptionalAsync(gregorianPath, ct);
-            if (doc == null) continue;
+            if (doc == null)
+            {
+                continue;
+            }
 
             var localeData = GetOrCreateLocaleData(locales, normalizedLocale);
 
@@ -34,13 +37,19 @@ public partial class LocaleDataCollector
                         localeData.DatePatterns = new LocaleDatePatternData();
 
                         if (gregorian.TryGetProperty("dateFormats", out var dateFormats))
+                        {
                             localeData.DatePatterns.DateFormats = ExtractFormats(dateFormats, convertToNet: true);
+                        }
 
                         if (gregorian.TryGetProperty("timeFormats", out var timeFormats))
+                        {
                             localeData.DatePatterns.TimeFormats = ExtractFormats(timeFormats, convertToNet: true);
+                        }
 
                         if (gregorian.TryGetProperty("dateTimeFormats", out var dateTimeFormats))
+                        {
                             localeData.DatePatterns.DateTimeFormats = ExtractFormats(dateTimeFormats, convertToNet: false);
+                        }
                     }
                 }
             }
@@ -79,16 +88,24 @@ public partial class LocaleDataCollector
     private static string? GetPatternValue(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.String)
+        {
             return element.GetString();
+        }
+
         if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty("_value", out var val))
+        {
             return val.GetString();
+        }
+
         return null;
     }
 
     private static string? ConvertToNetFormat(string? icuPattern)
     {
         if (string.IsNullOrEmpty(icuPattern))
+        {
             return icuPattern;
+        }
 
         var result = icuPattern;
 

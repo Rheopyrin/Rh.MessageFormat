@@ -83,7 +83,9 @@ public class MessageFormatterCachedProvider : IMessageFormatterProvider
     public IMessageFormatter GetFormatter(string localeCode)
     {
         if (string.IsNullOrEmpty(localeCode))
+        {
             throw new ArgumentNullException(nameof(localeCode));
+        }
 
         return _cache.GetOrAdd(localeCode, locale => new MessageFormatter(locale, _options));
     }
@@ -95,7 +97,9 @@ public class MessageFormatterCachedProvider : IMessageFormatterProvider
     public void Initialize()
     {
         if (_locales == null || _locales.Count == 0)
+        {
             return;
+        }
 
         foreach (var locale in _locales)
         {

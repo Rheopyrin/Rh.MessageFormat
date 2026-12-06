@@ -75,7 +75,9 @@ public readonly struct QuarterFormats
     public string? GetQuarter(int quarter, string width)
     {
         if (quarter < 1 || quarter > 4)
+        {
             return null;
+        }
 
         var index = quarter - 1;
         var array = width switch

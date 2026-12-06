@@ -1,225 +1,186 @@
-using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Rh.MessageFormat.Ast.Elements;
-using Rh.MessageFormat.Exceptions;
 using static Rh.MessageFormat.Constants;
 using static Rh.MessageFormat.Constants.Parser;
 
 namespace Rh.MessageFormat.Ast.Parser;
 
 /// <summary>
-/// Plural and select parsing methods.
+/// Plural, selectordinal and select parsing.
 /// </summary>
 internal sealed partial class MessageParser
 {
-    private PluralElement CreatePluralElement(string variable, string? arguments, SourceSpan span)
+    /// <summary>
+    /// Parses the options of a plural, selectordinal or select argument, including the final
+    /// closing brace.
+    /// </summary>
+    private MessageElement ParseChoiceArgument(State s, string name, string type, int depth, bool inPlural,
+        int startPos, int startLine, int startColumn)
     {
-        if (string.IsNullOrWhiteSpace(arguments))
-        {
-            throw new MessageFormatterException($"Plural element requires cases at line {span.Line}, column {span.Column}");
-        }
-
-        var (offset, cases) = ParsePluralArguments(arguments);
-        return new PluralElement(variable, cases, offset, span);
-    }
-
-    private SelectElement CreateSelectElement(string variable, string? arguments, SourceSpan span)
-    {
-        if (string.IsNullOrWhiteSpace(arguments))
-        {
-            throw new MessageFormatterException($"Select element requires cases at line {span.Line}, column {span.Column}");
-        }
-
-        var cases = ParseSelectArguments(arguments);
-        return new SelectElement(variable, cases, span);
-    }
-
-    private SelectOrdinalElement CreateSelectOrdinalElement(string variable, string? arguments, SourceSpan span)
-    {
-        if (string.IsNullOrWhiteSpace(arguments))
-        {
-            throw new MessageFormatterException($"Selectordinal element requires cases at line {span.Line}, column {span.Column}");
-        }
-
-        var (offset, cases) = ParsePluralArguments(arguments);
-        return new SelectOrdinalElement(variable, cases, offset, span);
-    }
-
-    private (double offset, PluralCase[] cases) ParsePluralArguments(string arguments)
-    {
+        var isPlural = type != Formatters.Select;
         double offset = 0;
-        var cases = new List<PluralCase>();
 
-        var pos = 0;
-        var line = 1;
-        var column = 1;
+        s.SkipWhitespace();
 
-        // Check for offset
-        SkipWhitespace(arguments, ref pos, ref line, ref column);
-
-        if (pos < arguments.Length && arguments.AsSpan(pos).StartsWith(Sequences.OffsetKeyword.AsSpan()))
+        if (isPlural && s.StartsWithIgnoreCase(Sequences.OffsetKeyword))
         {
-            pos += Sequences.OffsetKeyword.Length;
-            column += Sequences.OffsetKeyword.Length;
+            s.Advance(Sequences.OffsetKeyword.Length);
+            s.SkipWhitespace();
 
-            // Parse offset value
-            var offsetStart = pos;
-            while (pos < arguments.Length && (char.IsDigit(arguments[pos]) || arguments[pos] == Chars.Dot || arguments[pos] == Chars.Dash))
+            var numberStart = s.Pos;
+            var numberLine = s.Line;
+            var numberColumn = s.Column;
+            var number = ParseNumberToken(s);
+            if (number.Length == 0 ||
+                !double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out offset))
             {
-                pos++;
-                column++;
+                throw s.ErrorAt($"Invalid plural offset '{s.Text.Substring(numberStart, s.Pos - numberStart)}'",
+                    numberLine, numberColumn);
             }
-
-            if (pos > offsetStart)
-            {
-                offset = double.Parse(arguments.AsSpan(offsetStart, pos - offsetStart), CultureInfo.InvariantCulture);
-            }
-
-            SkipWhitespace(arguments, ref pos, ref line, ref column);
         }
 
-        // Parse cases
-        while (pos < arguments.Length)
+        var keys = new List<string>();
+        var contents = new List<ParsedMessage>();
+        var contentInPlural = isPlural || inPlural;
+
+        while (true)
         {
-            SkipWhitespace(arguments, ref pos, ref line, ref column);
+            s.SkipWhitespace();
 
-            if (pos >= arguments.Length)
-                break;
-
-            // Parse key
-            var key = ParseKey(arguments, ref pos, ref column);
-            if (string.IsNullOrEmpty(key))
-                break;
-
-            SkipWhitespace(arguments, ref pos, ref line, ref column);
-
-            // Parse content block
-            if (pos >= arguments.Length || arguments[pos] != Chars.OpenBrace)
+            if (s.AtEnd)
             {
-                throw new MessageFormatterException($"Expected '{{' after key '{key}' at line {line}, column {column}");
+                throw s.ErrorAt($"Expected closing brace for {type} argument '{{{name}'", startLine, startColumn);
             }
 
-            var content = ParseNestedBlock(arguments, ref pos, ref line, ref column);
-            var parsedContent = Parse(content);
-            cases.Add(new PluralCase(InternKey(key), parsedContent));
+            if (s.Current == Chars.CloseBrace)
+            {
+                s.Advance();
+                break;
+            }
+
+            var keyLine = s.Line;
+            var keyColumn = s.Column;
+            var key = ParseSelector(s, isPlural);
+
+            if (keys.Contains(key))
+            {
+                throw s.ErrorAt($"Duplicate option '{key}' in {type} argument '{name}'", keyLine, keyColumn);
+            }
+
+            s.SkipWhitespace();
+            if (s.AtEnd || s.Current != Chars.OpenBrace)
+            {
+                throw s.Error($"Expected '{{' after option '{key}' in {type} argument '{name}'");
+            }
+
+            s.Advance(); // {
+            var content = ParseMessage(s, depth + 1, contentInPlural, insideTag: false, nested: true);
+
+            if (s.AtEnd)
+            {
+                throw s.ErrorAt($"Expected closing brace for option '{key}' in {type} argument '{name}'", keyLine, keyColumn);
+            }
+
+            s.Advance(); // }
+            keys.Add(InternKey(key));
+            contents.Add(new ParsedMessage(content, string.Empty));
         }
 
-        return (offset, cases.ToArray());
+        if (keys.Count == 0)
+        {
+            throw s.ErrorAt($"The {type} argument '{name}' requires cases", startLine, startColumn);
+        }
+
+        if (!keys.Contains(Plurals.Other))
+        {
+            throw s.ErrorAt($"'other' option not found in {type} argument '{name}'", startLine, startColumn);
+        }
+
+        var span = new SourceSpan(startPos, s.Pos - 1, startLine, startColumn);
+
+        if (!isPlural)
+        {
+            var selectCases = new SelectCase[keys.Count];
+            for (var i = 0; i < selectCases.Length; i++)
+            {
+                selectCases[i] = new SelectCase(keys[i], contents[i]);
+            }
+
+            return new SelectElement(name, selectCases, span);
+        }
+
+        var pluralCases = new PluralCase[keys.Count];
+        for (var i = 0; i < pluralCases.Length; i++)
+        {
+            pluralCases[i] = new PluralCase(keys[i], contents[i]);
+        }
+
+        return type == Formatters.Plural
+            ? new PluralElement(name, pluralCases, offset, span)
+            : new SelectOrdinalElement(name, pluralCases, offset, span);
     }
 
-    private SelectCase[] ParseSelectArguments(string arguments)
+    /// <summary>
+    /// Parses an option selector: a keyword, or <c>=N</c> for plural arguments.
+    /// </summary>
+    private static string ParseSelector(State s, bool isPlural)
     {
-        var cases = new List<SelectCase>();
+        var start = s.Pos;
 
-        var pos = 0;
-        var line = 1;
-        var column = 1;
-
-        // Parse cases
-        while (pos < arguments.Length)
+        if (s.Current == Chars.EqualsSign)
         {
-            SkipWhitespace(arguments, ref pos, ref line, ref column);
-
-            if (pos >= arguments.Length)
-                break;
-
-            // Parse key
-            var key = ParseKey(arguments, ref pos, ref column);
-            if (string.IsNullOrEmpty(key))
-                break;
-
-            SkipWhitespace(arguments, ref pos, ref line, ref column);
-
-            // Parse content block
-            if (pos >= arguments.Length || arguments[pos] != Chars.OpenBrace)
+            if (!isPlural)
             {
-                throw new MessageFormatterException($"Expected '{{' after key '{key}' at line {line}, column {column}");
+                throw s.Error("Explicit '=N' options are only allowed in plural and selectordinal arguments");
             }
 
-            var content = ParseNestedBlock(arguments, ref pos, ref line, ref column);
-            var parsedContent = Parse(content);
-            cases.Add(new SelectCase(InternKey(key), parsedContent));
+            s.Advance();
+            var number = ParseNumberToken(s);
+            if (number.Length == 0 ||
+                !double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+            {
+                throw s.Error("Expected a number after '='");
+            }
+
+            return s.Text.Substring(start, s.Pos - start);
         }
 
-        return cases.ToArray();
+        while (!s.AtEnd && IsSelectorChar(s.Current))
+        {
+            s.Advance();
+        }
+
+        if (s.Pos == start)
+        {
+            throw s.Error($"Unexpected character '{s.Current}', expected an option keyword");
+        }
+
+        return s.Text.Substring(start, s.Pos - start);
     }
 
-    private string ParseNestedBlock(string text, ref int pos, ref int line, ref int column)
+    private static bool IsSelectorChar(char c)
     {
-        if (pos >= text.Length || text[pos] != Chars.OpenBrace)
+        return !char.IsWhiteSpace(c) &&
+               c != Chars.OpenBrace && c != Chars.CloseBrace &&
+               c != Chars.Quote && c != Chars.Hash &&
+               c != Chars.LessThan && c != Chars.GreaterThan &&
+               c != Chars.Comma && c != Chars.EqualsSign;
+    }
+
+    private static string ParseNumberToken(State s)
+    {
+        var start = s.Pos;
+        if (!s.AtEnd && (s.Current == Chars.Dash || s.Current == '+'))
         {
-            return Common.Empty;
+            s.Advance();
         }
 
-        pos++;
-        column++;
-
-        var start = pos;
-        var braceBalance = 1;
-        var insideEscapeSequence = false;
-
-        while (pos < text.Length && braceBalance > 0)
+        while (!s.AtEnd && (char.IsAsciiDigit(s.Current) || s.Current == Chars.Dot))
         {
-            var c = text[pos];
-
-            if (c == Chars.Quote)
-            {
-                if (pos + 1 < text.Length)
-                {
-                    var next = text[pos + 1];
-                    if (next == Chars.Quote)
-                    {
-                        pos += 2;
-                        column += 2;
-                        continue;
-                    }
-                    if (next == Chars.OpenBrace || next == Chars.CloseBrace || next == Chars.Hash)
-                    {
-                        insideEscapeSequence = true;
-                        pos += 2;
-                        column += 2;
-                        continue;
-                    }
-                }
-
-                if (insideEscapeSequence)
-                {
-                    insideEscapeSequence = false;
-                }
-            }
-            else if (!insideEscapeSequence)
-            {
-                if (c == Chars.OpenBrace)
-                {
-                    braceBalance++;
-                }
-                else if (c == Chars.CloseBrace)
-                {
-                    braceBalance--;
-                    if (braceBalance == 0)
-                    {
-                        var result = text.Substring(start, pos - start);
-                        pos++;
-                        column++;
-                        return result;
-                    }
-                }
-            }
-
-            if (c == Chars.Newline)
-            {
-                line++;
-                column = 1;
-            }
-            else
-            {
-                column++;
-            }
-
-            pos++;
+            s.Advance();
         }
 
-        return text.Substring(start);
+        return s.Text.Substring(start, s.Pos - start);
     }
 }

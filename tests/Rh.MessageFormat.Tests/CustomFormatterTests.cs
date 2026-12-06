@@ -1,3 +1,4 @@
+using Rh.MessageFormat.Exceptions;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -441,8 +442,16 @@ public class CustomFormatterTests
         options.CustomFormatters["reltime"] = (value, style, locale, culture) =>
         {
             var minutes = Convert.ToInt32(value);
-            if (minutes == 0) return "just now";
-            if (minutes < 0) return $"{-minutes} minutes ago";
+            if (minutes == 0)
+            {
+                return "just now";
+            }
+
+            if (minutes < 0)
+            {
+                return $"{-minutes} minutes ago";
+            }
+
             return $"in {minutes} minutes";
         };
         var formatter = new MessageFormatter("en", options);
@@ -500,7 +509,7 @@ public class CustomFormatterTests
     }
 
     [Fact]
-    public void CustomFormatter_ThrowsException_Propagates()
+    public void CustomFormatter_ThrowsException_IsWrapped()
     {
         var options = TestOptions.WithEnglish();
         options.CustomFormatters["throws"] = (value, style, locale, culture) =>
@@ -508,8 +517,9 @@ public class CustomFormatterTests
         var formatter = new MessageFormatter("en", options);
         var args = new Dictionary<string, object?> { { "n", 1 } };
 
-        Assert.Throws<InvalidOperationException>(() =>
+        var ex = Assert.Throws<MessageFormatterException>(() =>
             formatter.FormatMessage("{n, throws}", args));
+        Assert.IsType<InvalidOperationException>(ex.InnerException);
     }
 
     #endregion

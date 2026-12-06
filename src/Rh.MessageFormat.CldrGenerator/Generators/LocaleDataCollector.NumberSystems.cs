@@ -7,6 +7,15 @@ public partial class LocaleDataCollector
 {
     private Dictionary<string, string>? _numberSystemDigits;
     private Dictionary<string, int>? _currencyFractionDigits;
+    private Dictionary<string, (int Digits, int Rounding)>? _currencyCashRounding;
+
+    /// <summary>
+    /// Gets the cash rounding of currencies that round cash amounts differently from their
+    /// standard digits (CLDR <c>_cashDigits</c> and <c>_cashRounding</c>), e.g. CHF -> (2, 5).
+    /// The rounding is an increment in units of the last digit.
+    /// </summary>
+    public IReadOnlyDictionary<string, (int Digits, int Rounding)> CurrencyCashRounding =>
+        _currencyCashRounding ?? new Dictionary<string, (int Digits, int Rounding)>();
 
     /// <summary>
     /// Gets the ISO 4217 fraction digits per currency code from CLDR supplemental currency data
@@ -21,12 +30,18 @@ public partial class LocaleDataCollector
     private async Task LoadCurrencyFractionDigitsAsync(CancellationToken ct)
     {
         _currencyFractionDigits = new Dictionary<string, int>(StringComparer.Ordinal);
+        _currencyCashRounding = new Dictionary<string, (int Digits, int Rounding)>(StringComparer.Ordinal);
 
         if (string.IsNullOrEmpty(_config.Paths.CurrencyDataJson))
+        {
             return;
+        }
 
         using var doc = await ReadJsonFileOptionalAsync(Path.Combine(_cldrExtractedDir, _config.Paths.CurrencyDataJson), ct);
-        if (doc == null) return;
+        if (doc == null)
+        {
+            return;
+        }
 
         if (doc.RootElement.TryGetProperty("supplemental", out var supplemental) &&
             supplemental.TryGetProperty("currencyData", out var currencyData) &&
@@ -34,10 +49,23 @@ public partial class LocaleDataCollector
         {
             foreach (var currency in fractions.EnumerateObject())
             {
+                var digits = 2;
                 if (currency.Value.TryGetProperty("_digits", out var digitsElement) &&
-                    int.TryParse(digitsElement.GetString(), out var digits))
+                    int.TryParse(digitsElement.GetString(), out digits))
                 {
                     _currencyFractionDigits[currency.Name] = digits;
+                }
+
+                var hasCashDigits = currency.Value.TryGetProperty("_cashDigits", out var cashDigitsElement);
+                var hasCashRounding = currency.Value.TryGetProperty("_cashRounding", out var cashRoundingElement);
+                if (hasCashDigits || hasCashRounding)
+                {
+                    var cashDigits = hasCashDigits && int.TryParse(cashDigitsElement.GetString(), out var cd) ? cd : digits;
+                    var cashRounding = hasCashRounding && int.TryParse(cashRoundingElement.GetString(), out var cr) ? cr : 0;
+                    if (cashDigits != digits || cashRounding > 1)
+                    {
+                        _currencyCashRounding[currency.Name] = (cashDigits, cashRounding);
+                    }
                 }
             }
         }
@@ -59,7 +87,10 @@ public partial class LocaleDataCollector
         var numberSystemsPath = Path.Combine(_cldrExtractedDir, _config.Paths.NumberSystemsJson);
 
         using var doc = await ReadJsonFileOptionalAsync(numberSystemsPath, ct);
-        if (doc == null) return;
+        if (doc == null)
+        {
+            return;
+        }
 
         // Structure: supplemental.numberingSystems.{system}._digits or supplemental.numberingSystems.{system}.digits
         if (doc.RootElement.TryGetProperty("supplemental", out var supplemental) &&
@@ -103,7 +134,9 @@ public partial class LocaleDataCollector
     private static int CountGraphemes(string text)
     {
         if (string.IsNullOrEmpty(text))
+        {
             return 0;
+        }
 
         var enumerator = System.Globalization.StringInfo.GetTextElementEnumerator(text);
         var count = 0;
@@ -125,7 +158,9 @@ public partial class LocaleDataCollector
 
         var numbersFolder = Path.Combine(_cldrExtractedDir, _config.Paths.NumbersFolder);
         if (!Directory.Exists(numbersFolder))
+        {
             return;
+        }
 
         foreach (var localeDir in GetSupportedLocaleDirectories(numbersFolder))
         {
@@ -134,7 +169,10 @@ public partial class LocaleDataCollector
             var numbersPath = Path.Combine(localeDir, _config.Paths.NumbersFile);
 
             using var doc = await ReadJsonFileOptionalAsync(numbersPath, ct);
-            if (doc == null) continue;
+            if (doc == null)
+            {
+                continue;
+            }
 
             var localeData = GetOrCreateLocaleData(locales, normalizedLocale);
 
@@ -144,7 +182,9 @@ public partial class LocaleDataCollector
                 foreach (var localeProperty in main.EnumerateObject())
                 {
                     if (!localeProperty.Value.TryGetProperty("numbers", out var numbers))
+                    {
                         continue;
+                    }
 
                     var numberingSystem = "latn";
                     if (numbers.TryGetProperty("defaultNumberingSystem", out var defaultNs))
@@ -160,6 +200,104 @@ public partial class LocaleDataCollector
                     CollectCurrencyUnitPatterns(numbers, numberingSystem, localeData);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Collects the percent pattern, the number range pattern, the approximately sign and the compact
+    /// decimal and currency patterns of the locale's default numbering system, falling back to "latn".
+    /// </summary>
+    private static void CollectNumberPatterns(System.Text.Json.JsonElement numbers, string numberingSystem,
+        System.Text.Json.JsonElement currencyFormats, LocaleData localeData)
+    {
+        if ((numbers.TryGetProperty($"percentFormats-numberSystem-{numberingSystem}", out var percentFormats) ||
+             numbers.TryGetProperty("percentFormats-numberSystem-latn", out percentFormats)) &&
+            percentFormats.TryGetProperty("standard", out var percentStandard) &&
+            percentStandard.ValueKind == System.Text.Json.JsonValueKind.String &&
+            !string.IsNullOrEmpty(percentStandard.GetString()))
+        {
+            localeData.PercentPattern = percentStandard.GetString();
+        }
+
+        if ((numbers.TryGetProperty($"miscPatterns-numberSystem-{numberingSystem}", out var miscPatterns) ||
+             numbers.TryGetProperty("miscPatterns-numberSystem-latn", out miscPatterns)) &&
+            miscPatterns.TryGetProperty("range", out var range) &&
+            range.ValueKind == System.Text.Json.JsonValueKind.String &&
+            !string.IsNullOrEmpty(range.GetString()))
+        {
+            localeData.NumberRangePattern = range.GetString();
+        }
+
+        if ((numbers.TryGetProperty($"symbols-numberSystem-{numberingSystem}", out var symbols) ||
+             numbers.TryGetProperty("symbols-numberSystem-latn", out symbols)) &&
+            symbols.TryGetProperty("approximatelySign", out var approximatelySign) &&
+            approximatelySign.ValueKind == System.Text.Json.JsonValueKind.String &&
+            !string.IsNullOrEmpty(approximatelySign.GetString()))
+        {
+            localeData.ApproximatelySign = approximatelySign.GetString();
+        }
+
+        if (numbers.TryGetProperty($"decimalFormats-numberSystem-{numberingSystem}", out var decimalFormats) ||
+            numbers.TryGetProperty("decimalFormats-numberSystem-latn", out decimalFormats))
+        {
+            CollectCompactPatterns(decimalFormats, "short", "decimalFormat", "s", null, localeData);
+            CollectCompactPatterns(decimalFormats, "long", "decimalFormat", "l", null, localeData);
+        }
+
+        CollectCompactPatterns(currencyFormats, "short", "standard", "c", "a", localeData);
+    }
+
+    /// <summary>
+    /// Collects compact patterns such as <c>"1000-count-one": "0K"</c> from
+    /// <c>{width}.{format}</c> into <see cref="LocaleData.CompactPatterns"/>.
+    /// </summary>
+    private static void CollectCompactPatterns(System.Text.Json.JsonElement formats, string width, string format,
+        string type, string? alphaType, LocaleData localeData)
+    {
+        if (!formats.TryGetProperty(width, out var widthElement) ||
+            !widthElement.TryGetProperty(format, out var patterns) ||
+            patterns.ValueKind != System.Text.Json.JsonValueKind.Object)
+        {
+            return;
+        }
+
+        const string countMarker = "-count-";
+        const string alphaSuffix = "-alt-alphaNextToNumber";
+
+        foreach (var property in patterns.EnumerateObject())
+        {
+            var value = property.Value.GetString();
+            var name = property.Name;
+            var marker = name.IndexOf(countMarker, StringComparison.Ordinal);
+            if (string.IsNullOrEmpty(value) || marker <= 0 || !char.IsDigit(name[0]))
+            {
+                continue;
+            }
+
+            var key = type;
+            if (name.EndsWith(alphaSuffix, StringComparison.Ordinal))
+            {
+                if (alphaType == null)
+                {
+                    continue;
+                }
+
+                key = alphaType;
+                name = name.Substring(0, name.Length - alphaSuffix.Length);
+            }
+            else if (name.IndexOf("-alt-", StringComparison.Ordinal) >= 0)
+            {
+                continue;
+            }
+
+            var power = name.Substring(0, marker);
+            var category = name.Substring(marker + countMarker.Length);
+            if (category.Length == 0 || char.IsDigit(category[0]))
+            {
+                continue;
+            }
+
+            localeData.CompactPatterns[$"{key}:{power}:{category}"] = value;
         }
     }
 
@@ -185,6 +323,15 @@ public partial class LocaleDataCollector
             localeData.CurrencyPattern = standard.GetString();
         }
 
+        if (currencyFormats.TryGetProperty("accounting", out var accounting) &&
+            accounting.ValueKind == System.Text.Json.JsonValueKind.String &&
+            !string.IsNullOrEmpty(accounting.GetString()))
+        {
+            localeData.AccountingPattern = accounting.GetString();
+        }
+
+        CollectNumberPatterns(numbers, numberingSystem, currencyFormats, localeData);
+
         foreach (var property in currencyFormats.EnumerateObject())
         {
             if (!property.Name.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -196,7 +343,9 @@ public partial class LocaleDataCollector
             // Skip explicit-number keys such as "unitPattern-count-0"; keep plural categories only
             var category = property.Name.Substring(prefix.Length);
             if (category.Length == 0 || char.IsDigit(category[0]) || category.Contains('-'))
+            {
                 continue;
+            }
 
             var pattern = property.Value.GetString();
             if (!string.IsNullOrEmpty(pattern))

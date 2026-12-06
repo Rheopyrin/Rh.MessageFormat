@@ -16,7 +16,10 @@ public partial class LocaleDataCollector
             var currenciesPath = Path.Combine(localeDir, _config.Paths.CurrenciesFile);
 
             using var doc = await ReadJsonFileOptionalAsync(currenciesPath, ct);
-            if (doc == null) continue;
+            if (doc == null)
+            {
+                continue;
+            }
 
             var localeData = GetOrCreateLocaleData(locales, normalizedLocale);
 
@@ -38,7 +41,9 @@ public partial class LocaleDataCollector
                                 Symbol = GetStringProperty(value, "symbol"),
                                 NarrowSymbol = GetStringProperty(value, "symbol-alt-narrow"),
                                 DisplayName = GetStringProperty(value, "displayName"),
+                                DisplayNameZero = GetStringProperty(value, "displayName-count-zero"),
                                 DisplayNameOne = GetStringProperty(value, "displayName-count-one"),
+                                DisplayNameTwo = GetStringProperty(value, "displayName-count-two"),
                                 DisplayNameFew = GetStringProperty(value, "displayName-count-few"),
                                 DisplayNameMany = GetStringProperty(value, "displayName-count-many"),
                                 DisplayNameOther = GetStringProperty(value, "displayName-count-other")

@@ -48,13 +48,17 @@ public class ListPatternCodeGenerator
             var normalizedLocale = LocaleFilter.Normalize(localeName);
 
             if (!LocaleFilter.IsSupported(normalizedLocale))
+            {
                 continue;
+            }
 
             try
             {
                 var data = await CollectListPatternDataAsync(localeDir, ct);
                 if (data == null || data.Count == 0)
+                {
                     continue;
+                }
 
                 var className = GetClassName(normalizedLocale);
                 var code = GenerateListPatternClass(normalizedLocale, className, data);
@@ -79,7 +83,9 @@ public class ListPatternCodeGenerator
     private IEnumerable<string> GetSupportedLocaleDirectories(string basePath)
     {
         if (!Directory.Exists(basePath))
+        {
             return Enumerable.Empty<string>();
+        }
 
         return Directory.GetDirectories(basePath)
             .Where(d =>
@@ -95,14 +101,18 @@ public class ListPatternCodeGenerator
     {
         var listPatternsPath = Path.Combine(localeDir, _config.Paths.ListPatternsFile);
         if (!File.Exists(listPatternsPath))
+        {
             return null;
+        }
 
         var json = await File.ReadAllTextAsync(listPatternsPath, ct);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
         if (!root.TryGetProperty("main", out var main))
+        {
             return null;
+        }
 
         var result = new Dictionary<string, LocaleListPatternData>();
 

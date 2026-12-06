@@ -51,6 +51,52 @@ public interface ICldrLocaleData
     string? CurrencyPattern => null;
 
     /// <summary>
+    /// Gets the locale's accounting currency pattern (CLDR <c>currencyFormats.accounting</c>),
+    /// e.g. "¤#,##0.00;(¤#,##0.00)", or null when the locale data has none.
+    /// </summary>
+    string? AccountingCurrencyPattern => null;
+
+    /// <summary>
+    /// Gets the locale's standard percent pattern (CLDR <c>percentFormats.standard</c>),
+    /// e.g. "#,##0%" or "#,##0\u00A0%", or null when the locale data has none.
+    /// </summary>
+    string? PercentPattern => null;
+
+    /// <summary>
+    /// Gets the locale's number range pattern (CLDR <c>miscPatterns.range</c>), e.g. "{0}–{1}",
+    /// or null when the locale data has none.
+    /// </summary>
+    string? NumberRangePattern => null;
+
+    /// <summary>
+    /// Gets the plural category of a number range from the categories of its start and end
+    /// (CLDR plural ranges), e.g. "one" and "other" give "other" in English.
+    /// </summary>
+    bool TryGetPluralRange(string start, string end, out string category)
+    {
+        category = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// Gets the locale's approximately sign (CLDR <c>symbols.approximatelySign</c>), e.g. "~" or "≈",
+    /// or null when the locale data has none.
+    /// </summary>
+    string? ApproximatelySign => null;
+
+    /// <summary>
+    /// Gets a compact number pattern. The key is "{type}:{power of ten}:{plural category}", where
+    /// type is "s" (decimal short), "l" (decimal long), "c" (currency short) or "a" (currency
+    /// short for symbols that end with a letter), e.g. "s:1000:one" -> "0K". A pattern of "0" means
+    /// the number is not abbreviated at that magnitude.
+    /// </summary>
+    bool TryGetCompactPattern(string key, out string pattern)
+    {
+        pattern = string.Empty;
+        return false;
+    }
+
+    /// <summary>
     /// Tries to get the CLDR currency unit pattern (<c>unitPattern-count-{category}</c>) used to
     /// combine a formatted number with a long currency name, e.g. "{0} {1}" in English.
     /// {0} is the formatted number and {1} is the currency display name.

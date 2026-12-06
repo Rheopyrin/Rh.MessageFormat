@@ -30,6 +30,18 @@ internal sealed class {{ ClassName }} : ICldrLocaleData
 {{ OrdinalRuleCode }}
         return "other";
     }
+{{~ if HasPluralRanges ~}}
+
+    public bool TryGetPluralRange(string start, string end, out string category)
+    {
+        category = (start, end) switch
+        {
+{{ PluralRangesCode }}
+            _ => string.Empty
+        };
+        return category.Length != 0;
+    }
+{{~ end ~}}
 {{~ if HasOrdinalSuffixes ~}}
 
     private static readonly Dictionary<string, string> _ordinalSuffixes = new(StringComparer.OrdinalIgnoreCase)
@@ -84,6 +96,35 @@ internal sealed class {{ ClassName }} : ICldrLocaleData
 {{~ if HasCurrencyPattern ~}}
 
     public string CurrencyPattern => "{{ CurrencyPattern }}";
+{{~ end ~}}
+{{~ if HasAccountingPattern ~}}
+
+    public string AccountingCurrencyPattern => "{{ AccountingPattern }}";
+{{~ end ~}}
+{{~ if HasPercentPattern ~}}
+
+    public string PercentPattern => "{{ PercentPattern }}";
+{{~ end ~}}
+{{~ if HasNumberRangePattern ~}}
+
+    public string NumberRangePattern => "{{ NumberRangePattern }}";
+{{~ end ~}}
+{{~ if HasApproximatelySign ~}}
+
+    public string ApproximatelySign => "{{ ApproximatelySign }}";
+{{~ end ~}}
+{{~ if HasCompactPatterns ~}}
+
+    private static Dictionary<string, string> _compactPatterns;
+
+    public bool TryGetCompactPattern(string key, out string pattern)
+    {
+        var patterns = _compactPatterns ??= new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+{{ CompactPatternsCode }}
+        };
+        return patterns.TryGetValue(key, out pattern!);
+    }
 {{~ end ~}}
 {{~ if HasUnits ~}}
 

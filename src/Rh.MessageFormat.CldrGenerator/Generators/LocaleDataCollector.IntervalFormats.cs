@@ -18,7 +18,10 @@ public partial class LocaleDataCollector
             var gregorianPath = Path.Combine(localeDir, _config.Paths.DatePatternsFile);
 
             using var doc = await ReadJsonFileOptionalAsync(gregorianPath, ct);
-            if (doc == null) continue;
+            if (doc == null)
+            {
+                continue;
+            }
 
             var localeData = GetOrCreateLocaleData(locales, normalizedLocale);
 
@@ -53,7 +56,9 @@ public partial class LocaleDataCollector
         foreach (var skeletonProp in element.EnumerateObject())
         {
             if (skeletonProp.Name == "intervalFormatFallback")
+            {
                 continue;
+            }
 
             var skeleton = skeletonProp.Name;
             var patterns = new Dictionary<char, string>();

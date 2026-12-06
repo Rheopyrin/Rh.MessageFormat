@@ -21,13 +21,14 @@ public class SkeletonTests
 
         var result = _formatter.FormatMessage("{n, number, ::percent}", args);
 
-        Assert.Equal("50%", result);
+        // As in ICU, ::percent does not multiply the value
+        Assert.Equal("0.5%", result);
     }
 
     [Fact]
     public void NumberSkeleton_PercentWithConciseSyntax()
     {
-        var args = new Dictionary<string, object?> { { "n", 0.75 } };
+        var args = new Dictionary<string, object?> { { "n", 75 } };
 
         var result = _formatter.FormatMessage("{n, number, ::%}", args);
 
@@ -164,8 +165,8 @@ public class SkeletonTests
     {
         var args = new Dictionary<string, object?> { { "n", 0.1234 } };
 
-        // Percent with 2 decimal places
-        var result = _formatter.FormatMessage("{n, number, ::percent .00}", args);
+        // Percent with 2 decimal places; %x100 multiplies by 100
+        var result = _formatter.FormatMessage("{n, number, ::%x100 .00}", args);
 
         Assert.Equal("12.34%", result);
     }
@@ -200,7 +201,7 @@ public class SkeletonTests
 
         var result = _formatter.FormatMessage("{n, number, ::permille}", args);
 
-        Assert.Contains("500", result);
+        Assert.Contains("0.5", result);
         Assert.Contains("\u2030", result); // Permille sign ‰
     }
 
@@ -243,9 +244,8 @@ public class SkeletonTests
 
         var result = _formatter.FormatMessage("{n, number, ::sign-accounting}", args);
 
-        // Accounting format uses parentheses for negative numbers
-        Assert.Contains("(", result);
-        Assert.Contains(")", result);
+        // As in ICU, the accounting format applies to currencies; plain numbers keep the minus sign
+        Assert.Equal("-100", result);
     }
 
     [Fact]
@@ -255,8 +255,9 @@ public class SkeletonTests
 
         var result = _formatter.FormatMessage("{n, number, ::group-min2}", args);
 
-        // Should group when there are 2+ digits in the group
-        Assert.Contains(",", result);
+        // Groups only when the first group has 2+ digits
+        Assert.Equal("1000", result);
+        Assert.Equal("10,000", _formatter.FormatMessage("{n, number, ::group-min2}", new Dictionary<string, object?> { { "n", 10000 } }));
     }
 
     [Fact]

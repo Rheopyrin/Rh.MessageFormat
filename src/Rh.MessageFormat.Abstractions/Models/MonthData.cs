@@ -52,7 +52,9 @@ public readonly struct MonthData
     public string? GetMonth(int month, bool wide, bool standAlone)
     {
         if (month < 1 || month > 12)
+        {
             return null;
+        }
 
         var names = (wide, standAlone) switch
         {

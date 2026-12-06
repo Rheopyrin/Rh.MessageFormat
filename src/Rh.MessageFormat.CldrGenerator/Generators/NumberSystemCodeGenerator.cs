@@ -50,7 +50,9 @@ public class NumberSystemCodeGenerator
         {
             // Skip "latn" as it's the default (0-9) and doesn't need transformation
             if (systemId == "latn")
+            {
                 continue;
+            }
 
             var escapedDigits = EscapeString(digits);
             sb.AppendLine($"        [\"{systemId}\"] = \"{escapedDigits}\",");
@@ -78,18 +80,30 @@ public class NumberSystemCodeGenerator
 
     private static string EscapeString(string value)
     {
-        if (value == null) return "";
+        if (value == null)
+        {
+            return "";
+        }
+
         var sb = new StringBuilder(value.Length * 2);
         foreach (var c in value)
         {
             if (c == '\\')
+            {
                 sb.Append("\\\\");
+            }
             else if (c == '"')
+            {
                 sb.Append("\\\"");
+            }
             else if (c < 0x20) // Control characters
+            {
                 sb.AppendFormat("\\u{0:X4}", (int)c);
+            }
             else
+            {
                 sb.Append(c);
+            }
         }
         return sb.ToString();
     }

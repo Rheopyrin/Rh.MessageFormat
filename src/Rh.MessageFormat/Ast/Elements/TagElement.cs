@@ -1,5 +1,7 @@
+using System;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Rh.MessageFormat.Exceptions;
 using Rh.MessageFormat.Pools;
 
 namespace Rh.MessageFormat.Ast.Elements;
@@ -54,7 +56,16 @@ internal sealed class TagElement : MessageElement
             if (ctx.TryGetTagHandler(_tagName, out var handler))
             {
                 // Apply the tag handler to transform the content
-                var result = handler(formattedContent);
+                string? result;
+                try
+                {
+                    result = handler(formattedContent);
+                }
+                catch (Exception ex) when (ex is not MessageFormatterException)
+                {
+                    throw new MessageFormatterException($"Tag handler '{_tagName}' failed: {ex.Message}", ex);
+                }
+
                 output.Append(result);
             }
             else

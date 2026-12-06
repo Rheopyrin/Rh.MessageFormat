@@ -26,6 +26,11 @@ public class LocaleData
     public Dictionary<string, string> OrdinalRules { get; set; } = new();
 
     /// <summary>
+    /// CLDR plural ranges keyed "start:end", e.g. "one:other" -> "other" for en.
+    /// </summary>
+    public Dictionary<string, string> PluralRanges { get; set; } = new();
+
+    /// <summary>
     /// Ordinal suffixes extracted from RBNF data.
     /// Key is the ordinal category (one, two, few, other), value is the suffix (st, nd, rd, th).
     /// </summary>
@@ -93,6 +98,37 @@ public class LocaleData
     /// e.g. "¤#,##0.00" for en or "#,##0.00\u00A0¤" for ru.
     /// </summary>
     public string? CurrencyPattern { get; set; }
+
+    /// <summary>
+    /// The locale's accounting currency pattern (CLDR <c>currencyFormats-numberSystem-*.accounting</c>),
+    /// e.g. "¤#,##0.00;(¤#,##0.00)" for en or "#,##0.00\u00A0¤" for de.
+    /// </summary>
+    public string? AccountingPattern { get; set; }
+
+    /// <summary>
+    /// The locale's standard percent pattern (CLDR <c>percentFormats-numberSystem-*.standard</c>),
+    /// e.g. "#,##0%" for en, "#,##0\u00A0%" for de or "%#,##0" for tr.
+    /// </summary>
+    public string? PercentPattern { get; set; }
+
+    /// <summary>
+    /// The locale's number range pattern (CLDR <c>miscPatterns-numberSystem-*.range</c>),
+    /// e.g. "{0}–{1}" for en, "{0}-{1}" for es or "{0}～{1}" for ja.
+    /// </summary>
+    public string? NumberRangePattern { get; set; }
+
+    /// <summary>
+    /// The locale's approximately sign (CLDR <c>symbols-numberSystem-*.approximatelySign</c>),
+    /// e.g. "~" for en, "≈" for de or "約" for ja.
+    /// </summary>
+    public string? ApproximatelySign { get; set; }
+
+    /// <summary>
+    /// Compact number patterns keyed by "{type}:{power of ten}:{plural category}", where type is
+    /// "s" (decimal short), "l" (decimal long), "c" (currency short) or "a" (currency short for
+    /// symbols that end with a letter, CLDR <c>alt-alphaNextToNumber</c>), e.g. "s:1000:one" -> "0K".
+    /// </summary>
+    public Dictionary<string, string> CompactPatterns { get; set; } = new();
 }
 
 public class LocaleCurrencyData
@@ -101,7 +137,9 @@ public class LocaleCurrencyData
     public string? Symbol { get; set; }
     public string? NarrowSymbol { get; set; }
     public string? DisplayName { get; set; }
+    public string? DisplayNameZero { get; set; }
     public string? DisplayNameOne { get; set; }
+    public string? DisplayNameTwo { get; set; }
     public string? DisplayNameFew { get; set; }
     public string? DisplayNameMany { get; set; }
     public string? DisplayNameOther { get; set; }

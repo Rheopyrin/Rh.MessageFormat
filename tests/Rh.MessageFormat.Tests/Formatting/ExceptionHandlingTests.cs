@@ -212,14 +212,15 @@ public class ExceptionHandlingTests
     }
 
     [Fact]
-    public void FormatMessage_PluralWithoutOther_CountIsOne_Succeeds()
+    public void FormatMessage_PluralWithoutOther_CountIsOne_ThrowsAtParse()
     {
         var args = new Dictionary<string, object?> { ["count"] = 1 };
 
-        // When count is 1, 'one' case matches, so no exception even without 'other'
-        var result = _formatter.FormatMessage("{count, plural, one {# item}}", args);
+        // As in ICU, a missing 'other' option is a syntax error even when another case matches
+        var ex = Assert.Throws<MessageFormatterException>(() =>
+            _formatter.FormatMessage("{count, plural, one {# item}}", args));
 
-        Assert.Equal("1 item", result);
+        Assert.Contains("'other' option not found", ex.Message);
     }
 
     [Fact]
@@ -235,14 +236,15 @@ public class ExceptionHandlingTests
     }
 
     [Fact]
-    public void FormatMessage_SelectWithoutOther_MatchingValue_Succeeds()
+    public void FormatMessage_SelectWithoutOther_MatchingValue_ThrowsAtParse()
     {
         var args = new Dictionary<string, object?> { ["type"] = "a" };
 
-        // When type matches 'a', no exception even without 'other'
-        var result = _formatter.FormatMessage("{type, select, a {Option A} b {Option B}}", args);
+        // As in ICU, a missing 'other' option is a syntax error even when another case matches
+        var ex = Assert.Throws<MessageFormatterException>(() =>
+            _formatter.FormatMessage("{type, select, a {Option A} b {Option B}}", args));
 
-        Assert.Equal("Option A", result);
+        Assert.Contains("'other' option not found", ex.Message);
     }
 
     [Fact]
@@ -258,14 +260,15 @@ public class ExceptionHandlingTests
     }
 
     [Fact]
-    public void FormatMessage_SelectOrdinalWithoutOther_MatchingValue_Succeeds()
+    public void FormatMessage_SelectOrdinalWithoutOther_MatchingValue_ThrowsAtParse()
     {
         var args = new Dictionary<string, object?> { ["position"] = 1 };
 
-        // When position is 1, 'one' ordinal case matches
-        var result = _formatter.FormatMessage("{position, selectordinal, one {#st}}", args);
+        // As in ICU, a missing 'other' option is a syntax error even when another case matches
+        var ex = Assert.Throws<MessageFormatterException>(() =>
+            _formatter.FormatMessage("{position, selectordinal, one {#st}}", args));
 
-        Assert.Equal("1st", result);
+        Assert.Contains("'other' option not found", ex.Message);
     }
 
     #endregion

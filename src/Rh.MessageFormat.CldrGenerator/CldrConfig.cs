@@ -23,6 +23,9 @@ public class CldrPaths
 {
     public string PluralsJson { get; set; } = string.Empty;
     public string OrdinalsJson { get; set; } = string.Empty;
+
+    /// <summary>CLDR plural ranges; optional, ranges are not generated when empty or missing.</summary>
+    public string PluralRangesJson { get; set; } = string.Empty;
     public string CurrenciesFolder { get; set; } = string.Empty;
     public string CurrenciesFile { get; set; } = string.Empty;
     public string DatePatternsFolder { get; set; } = string.Empty;

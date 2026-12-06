@@ -52,6 +52,12 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
     private const string DateRangeAssemblyName = "Rh.MessageFormat.CldrData.DateRange";
     private const string UnitsAssemblyName = "Rh.MessageFormat.CldrData.Units";
 
+    /// <summary>The relative time width when none is given.</summary>
+    private const string DefaultRelativeTimeWidth = "long";
+
+    /// <summary>The list type when none is given.</summary>
+    private const string DefaultListType = "standard";
+
     private static int _spelloutLoadAttempted;
     private static int _relativeTimeLoadAttempted;
     private static int _listsLoadAttempted;
@@ -69,14 +75,18 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
     {
         // Fast path once the attempt finished: a plain read, no write to shared state
         if (Volatile.Read(ref attempted) != 0)
+        {
             return;
+        }
 
         // Concurrent first callers wait until the package has registered, so none of them
         // formats with the fallback while the load is still running
         lock (OptionalPackageLoadLock)
         {
             if (attempted != 0)
+            {
                 return;
+            }
 
             try
             {
@@ -102,7 +112,9 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
     public ICldrLocaleData? GetLocaleData(string locale)
     {
         if (string.IsNullOrEmpty(locale))
+        {
             return null;
+        }
 
         return _locales.TryGetValue(locale, out var factory) ? factory() : null;
     }
@@ -170,7 +182,7 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
         }
         if (provider != null)
         {
-            data = provider(locale, field, width ?? "long");
+            data = provider(locale, field, width ?? DefaultRelativeTimeWidth);
             return data != null;
         }
 
@@ -196,7 +208,7 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
         }
         if (provider != null)
         {
-            data = provider(locale, type ?? "standard");
+            data = provider(locale, type ?? DefaultListType);
             return data != null;
         }
 
@@ -262,7 +274,9 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
         get
         {
             if (_availableLocales != null)
+            {
                 return _availableLocales;
+            }
 
             var locales = _locales.Keys.ToList().AsReadOnly();
             Interlocked.CompareExchange(ref _availableLocales, locales, null);
@@ -292,5 +306,18 @@ public sealed partial class CldrDataProvider : ICldrDataProvider
         }
 
         return Generated.CurrencyFractions.TryGetDigits(currencyCode, out digits);
+    }
+
+    /// <inheritdoc />
+    public bool TryGetCurrencyCashRounding(string currencyCode, out int digits, out int roundingIncrement)
+    {
+        if (string.IsNullOrEmpty(currencyCode))
+        {
+            digits = 0;
+            roundingIncrement = 0;
+            return false;
+        }
+
+        return Generated.CurrencyFractions.TryGetCashRounding(currencyCode, out digits, out roundingIncrement);
     }
 }

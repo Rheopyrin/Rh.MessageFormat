@@ -94,4 +94,18 @@ public interface ICldrDataProvider
         digits = 0;
         return false;
     }
+
+    /// <summary>
+    /// Gets how cash amounts of a currency are rounded (CLDR <c>_cashDigits</c> and
+    /// <c>_cashRounding</c>), e.g. CHF: 2 digits rounded to an increment of 5 (0.05).
+    /// </summary>
+    /// <param name="currencyCode">The ISO 4217 currency code.</param>
+    /// <param name="digits">The number of fraction digits for cash amounts.</param>
+    /// <param name="roundingIncrement">The rounding increment in units of the last digit, or 0 for none.</param>
+    /// <returns>True when the data is available.</returns>
+    bool TryGetCurrencyCashRounding(string currencyCode, out int digits, out int roundingIncrement)
+    {
+        roundingIncrement = 0;
+        return TryGetCurrencyFractionDigits(currencyCode, out digits);
+    }
 }

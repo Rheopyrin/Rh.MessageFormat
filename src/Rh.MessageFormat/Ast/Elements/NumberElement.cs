@@ -2,6 +2,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Rh.MessageFormat.Exceptions;
+using Rh.MessageFormat.Formatting.Numbers;
 using Rh.MessageFormat.Formatting.Skeletons;
 using static Rh.MessageFormat.Constants.Numbers;
 
@@ -79,31 +80,48 @@ internal sealed class NumberElement : MessageElement
 
     public override ElementType Type => ElementType.Number;
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    /// <summary><c>{n, number}</c>: ICU's default decimal format, up to 3 fraction digits.</summary>
+    private static readonly NumberFormatOptions DefaultStyle = new()
+    {
+        Precision = new NumberPrecision { Kind = PrecisionKind.Fraction, MinFraction = 0, MaxFraction = 3 }
+    };
+
+    /// <summary><c>{n, number, integer}</c>: rounded half-even to an integer.</summary>
+    internal static readonly NumberFormatOptions IntegerStyle = new()
+    {
+        Precision = new NumberPrecision { Kind = PrecisionKind.Fraction, MinFraction = 0, MaxFraction = 0 }
+    };
+
+    /// <summary><c>{n, number, percent}</c>: the value times 100 with the locale's percent pattern (0.25 -> "25%").</summary>
+    private static readonly NumberFormatOptions PercentStyle = new()
+    {
+        IsPercent = true,
+        Scale = DecimalQuantity.FromLong(100),
+        Precision = new NumberPrecision { Kind = PrecisionKind.Fraction, MinFraction = 0, MaxFraction = 0 }
+    };
+
     public override void Format(ref FormatterContext ctx, StringBuilder output)
     {
-        var n = ctx.GetDoubleValue(_variable);
-        var formatted = FormatNumber(n, ref ctx);
-        output.Append(formatted);
+        output.Append(FormatNumber(ref ctx));
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private string FormatNumber(double n, ref FormatterContext ctx)
+    private string FormatNumber(ref FormatterContext ctx)
     {
         // Skeleton formatting takes precedence
         if (_style == NumberStyle.Skeleton && _skeletonOptions != null)
         {
-            return NumberSkeletonFormatter.Format(n, _skeletonOptions, ref ctx);
+            return NumberSkeletonFormatter.Format(ctx.GetNumber(_variable), _skeletonOptions, ref ctx);
         }
 
-        // Custom format string (e.g., "0.00")
+        // Custom .NET format string (e.g., "0.00")
         if (!string.IsNullOrEmpty(_customFormat))
         {
+            var n = ctx.GetDoubleValue(_variable);
             try
             {
                 return n.ToString(_customFormat, ctx.Culture);
             }
-            catch (FormatException ex)
+            catch (Exception ex) when (ex is not MessageFormatterException)
             {
                 throw new MessageFormatterException($"Invalid number format string: '{_customFormat}'", ex);
             }
@@ -111,10 +129,27 @@ internal sealed class NumberElement : MessageElement
 
         return _style switch
         {
-            NumberStyle.Integer => ((long)n).ToString(Formats.Integer, ctx.Culture),
-            NumberStyle.Currency => n.ToString(Formats.Currency, ctx.Culture),
-            NumberStyle.Percent => n.ToString(Formats.Percent, ctx.Culture),
-            _ => n.ToString(Formats.Default, ctx.Culture)
+            NumberStyle.Integer => NumberSkeletonFormatter.Format(ctx.GetNumber(_variable), IntegerStyle, ref ctx),
+            NumberStyle.Currency => ctx.GetDoubleValue(_variable).ToString(Formats.Currency, ctx.Culture),
+            NumberStyle.Percent => NumberSkeletonFormatter.Format(ctx.GetNumber(_variable), PercentStyle, ref ctx),
+            _ => NumberSkeletonFormatter.Format(ctx.GetNumber(_variable), DefaultStyle, ref ctx)
         };
     }
+
+    /// <summary>
+    /// Formats a number as <c>{n, number}</c> does.
+    /// </summary>
+    internal static string FormatDefault(double n, ref FormatterContext ctx)
+    {
+        return NumberSkeletonFormatter.Format(n, DefaultStyle, ref ctx);
+    }
+
+    /// <summary>
+    /// Formats an integer as <c>{n, number, integer}</c> does.
+    /// </summary>
+    internal static string FormatInteger(DecimalQuantity n, ref FormatterContext ctx)
+    {
+        return NumberSkeletonFormatter.Format(n, IntegerStyle, ref ctx);
+    }
+
 }

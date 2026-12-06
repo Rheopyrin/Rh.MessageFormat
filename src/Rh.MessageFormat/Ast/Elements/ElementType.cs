@@ -21,5 +21,6 @@ internal enum ElementType : byte
     DateRange = 13,
     Duration = 14,
     NumberRange = 15,
-    Spellout = 16
+    Spellout = 16,
+    Pound = 17
 }

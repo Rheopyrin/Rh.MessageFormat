@@ -80,7 +80,9 @@ public class OptionalCldrPackagesE2ETests
         // ar-SA defaults to the Um Al-Qura calendar with NLS (Windows) and macOS ICU data,
         // but to the Gregorian calendar with the ICU data of some Linux distributions
         if (culture.DateTimeFormat.Calendar is System.Globalization.GregorianCalendar)
+        {
             return;
+        }
 
         var result = Format("ar-SA", "{n, daterange, end, ::yMMMd}", start, end);
 

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Rh.MessageFormat.Formatting.Formatters;
@@ -30,9 +31,9 @@ internal sealed class DateRangeElement : MessageElement
         _endVariable = endVariable;
 
         // Check if it's a skeleton (starts with ::)
-        if (!string.IsNullOrEmpty(style) && style.StartsWith("::", StringComparison.Ordinal))
+        if (!string.IsNullOrEmpty(style) && style.StartsWith(Constants.Parser.Sequences.SkeletonPrefix, StringComparison.Ordinal))
         {
-            _skeleton = style.Substring(2);
+            _skeleton = style.Substring(Constants.Parser.Sequences.SkeletonPrefix.Length);
             _style = null;
         }
         else
@@ -105,7 +106,9 @@ internal sealed class DateRangeElement : MessageElement
         }
 
         var formatted = DateRangeMetadata.Format(ref ctx, startDate, endDate, _style, _skeleton);
-        output.Append(formatted);
+
+        // Apply the locale's numbering system, as dates do
+        output.Append(ctx.TransformDigits(formatted));
     }
 
     /// <summary>
@@ -120,7 +123,7 @@ internal sealed class DateRangeElement : MessageElement
             DateTimeOffset dto => dto.LocalDateTime,
             DateOnly d => d.ToDateTime(TimeOnly.MinValue),
             long ticks => new DateTime(ticks),
-            string s when DateTime.TryParse(s, out var parsed) => parsed,
+            string s when DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) => parsed,
             _ => throw new FormatException($"Cannot convert {value.GetType().Name} to DateTime for date range formatting.")
         };
     }

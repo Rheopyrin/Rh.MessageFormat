@@ -57,11 +57,12 @@ public class CompactCurrencyTests
 
     #region Compact Long Currency Tests
 
+    // CLDR has only short compact currency patterns, so ICU uses them for compact-long as well
     [Theory]
-    [InlineData(1000, "$1 thousand")]
-    [InlineData(1500000, "$1.5 million")]
-    [InlineData(1000000000, "$1 billion")]
-    [InlineData(1000000000000, "$1 trillion")]
+    [InlineData(1000, "$1K")]
+    [InlineData(1500000, "$1.5M")]
+    [InlineData(1000000000, "$1B")]
+    [InlineData(1000000000000, "$1T")]
     public void Format_CompactLong_USD(double value, string expected)
     {
         var formatter = new MessageFormatter("en", TestOptions.WithEnglish());
@@ -86,8 +87,8 @@ public class CompactCurrencyTests
     }
 
     [Theory]
-    [InlineData(1000, "$1 thousand")]
-    [InlineData(1500000, "$1.5 million")]
+    [InlineData(1000, "$1K")]
+    [InlineData(1500000, "$1.5M")]
     public void Format_KK_Notation_USD(double value, string expected)
     {
         var formatter = new MessageFormatter("en", TestOptions.WithEnglish());
@@ -101,14 +102,15 @@ public class CompactCurrencyTests
     #region Small Values (Below Compact Threshold)
 
     [Theory]
-    [InlineData(0, "$0.00")]
-    [InlineData(1, "$1.00")]
-    [InlineData(10, "$10.00")]
-    [InlineData(100, "$100.00")]
-    [InlineData(999, "$999.00")]
+    [InlineData(0, "$0")]
+    [InlineData(1, "$1")]
+    [InlineData(1.25, "$1.2")]
+    [InlineData(10, "$10")]
+    [InlineData(100, "$100")]
+    [InlineData(999, "$999")]
     public void Format_SmallValues_NoCompact(double value, string expected)
     {
-        // Values below 1000 are formatted as standard currency with decimals
+        // Values below 1000 have no compact form; as in ICU, compact rounding applies (2 significant digits, then integers)
         var formatter = new MessageFormatter("en", TestOptions.WithEnglish());
         var result = formatter.FormatMessage("{amount, number, ::currency/USD compact-short}", new { amount = value });
 
@@ -227,8 +229,8 @@ public class CompactCurrencyTests
         var args = new Dictionary<string, object?> { { "amount", null } };
         var result = formatter.FormatMessage("{amount, number, ::currency/USD compact-short}", args);
 
-        // Null is treated as 0, which is below compact threshold, so formatted as standard currency
-        Assert.Equal("$0.00", result);
+        // Null is treated as 0, which has no compact form
+        Assert.Equal("$0", result);
     }
 
     #endregion

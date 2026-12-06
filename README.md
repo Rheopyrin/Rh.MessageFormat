@@ -32,6 +32,41 @@ Or via Package Manager:
 Install-Package Rh.MessageFormat
 ```
 
+## Upgrading from 1.x
+
+Version 2 formats numbers, units, lists, durations, relative time and date ranges as ICU does. Messages that
+relied on the old output need checking:
+
+- **Percent.** The `::percent` and `::%` skeleton tokens no longer multiply the value: `{n, number, ::percent}`
+  shows 25 as "25%". Use `::%x100` or `::percent scale/100` for fractions. The `{n, number, percent}`
+  argument style still multiplies by 100. The percent sign follows the locale ("25 %" in German).
+- **Rounding.** Numbers are rounded half-even on their exact decimal value, as in ICU. `{n, number, integer}`
+  rounds instead of truncating (2.7 is "3"). Skeletons without a precision token keep up to 6 fraction digits.
+- **Strict skeletons and messages.** Unknown skeleton tokens and invalid ICU syntax (a missing `other` case,
+  duplicate cases, unbalanced braces) throw `MessageFormatterException` when the message is parsed.
+- **Exceptions.** Every error while parsing or formatting, including one thrown by a custom formatter or a
+  tag handler, reaches the caller as `MessageFormatterException` with the original as `InnerException`.
+  A `MessageFormatterException` thrown by your code is passed on as it is. A null pattern or null options
+  still throw `ArgumentNullException`.
+- **Compact notation.** Two significant digits and the locale's CLDR patterns: 1500 is "1.5K", not "2K".
+  Currencies always use the short compact forms ("$1M" with `compact-long`).
+- **Scientific notation.** ICU output: "1.2345E4" and "12.345E3" instead of "1.23E+4".
+- **Accounting.** `sign-accounting` uses the locale's accounting pattern, so only currencies get parentheses.
+- **Durations.** Units come from CLDR in the formatter's locale and are joined with its unit list pattern:
+  "1 hour, 1 minute, 1 second".
+- **Relative time.** The number uses the formatter's locale, grouping and digits ("in 1,000 days"); -0 is in the
+  past; `auto` also covers ±2 ("vorgestern").
+- **Date ranges.** The interval pattern follows the skeleton's fields: `::hm` shows AM/PM, a range within one day
+  is one date, and the locale's digits are used.
+- **Number ranges.** The separator comes from the locale's CLDR range pattern: "3–5" in English, "3-5" in
+  Spanish, "3～5" in Japanese. As in ICU, a unit or a symbol longer than one character that both numbers share
+  is written once ("3–5 km", "3,00–5,00 €") in the plural form CLDR gives for the range ("1–5 kilometers",
+  "1–2 километра"), and the separator gets spaces when the first number keeps an affix of its own
+  ("$100.00 – $500.00", "-10 – 10"). Numbers that are equal after rounding are written once with the locale's
+  approximately sign: "~5", "≈5,00 €".
+- **Options.** A `MessageFormatter` copies its options when it is created. `MessageFormatterOptions.Default`
+  can still be changed; the changes apply to formatters created afterwards.
+
 ## Quick Start
 
 ```csharp
@@ -150,14 +185,19 @@ Number skeletons provide fine-grained control over number formatting using ICU s
 formatter.FormatMessage("{n, number, ::skeleton-tokens}", new { n = value });
 ```
 
+Skeletons follow ICU: an unknown or malformed token throws a `MessageFormatterException` when the message is parsed.
+
 #### Precision
+
+As in ICU, a skeleton without a precision token keeps up to 6 fraction digits, and `{n, number}` keeps up to 3. Numbers are rounded half-even on their exact decimal value (`2.675` with `.00` is `2.68`, `2.665` is `2.66`). `decimal`, `long` and numeric strings keep all their digits.
 
 **Fraction Digits** (prefix with `.`):
 ```csharp
 formatter.FormatMessage("{n, number, ::.00}", new { n = 3.1 });    // "3.10" - exactly 2 fraction digits
 formatter.FormatMessage("{n, number, ::.##}", new { n = 3.0 });    // "3" - at most 2 fraction digits
 formatter.FormatMessage("{n, number, ::.0#}", new { n = 3.1 });    // "3.1" - 1 to 2 fraction digits
-formatter.FormatMessage("{n, number, ::.00*}", new { n = 3.14159 }); // "3.14159" - at least 2, unlimited max
+formatter.FormatMessage("{n, number, ::.00+}", new { n = 3.14159 }); // "3.14159" - at least 2, unlimited max
+formatter.FormatMessage("{n, number, ::.00/w}", new { n = 5 });    // "5" - hide fraction digits of whole numbers
 ```
 
 **Significant Digits** (prefix with `@`):
@@ -170,39 +210,60 @@ formatter.FormatMessage("{n, number, ::@@##}", new { n = 1.5 });   // "1.5" - 2 
 ```csharp
 formatter.FormatMessage("{n, number, ::000}", new { n = 5 });      // "005" - minimum 3 integer digits
 formatter.FormatMessage("{n, number, ::integer-width/*000}", new { n = 5 }); // "005" - alternative form
+formatter.FormatMessage("{n, number, ::integer-width/##0}", new { n = 1234 }); // "234" - at most 3 integer digits
 ```
+
+**Rounding modes and increments**:
+```csharp
+formatter.FormatMessage("{n, number, ::rounding-mode-half-up .}", new { n = 2.5 });         // "3" (default is half-even: "2")
+formatter.FormatMessage("{n, number, ::precision-increment/0.05}", new { n = 1.23 });       // "1.25"
+formatter.FormatMessage("{n, number, ::currency/CHF precision-currency-cash}", new { n = 1.23 }); // "CHF 1.25"
+```
+
+The `integer` argument style rounds half-even: `{n, number, integer}` shows 2.7 as "3" and 2.5 as "2".
 
 #### Notation Styles
 
 ```csharp
-// Compact notation
-formatter.FormatMessage("{n, number, ::K}", new { n = 1500 });           // "2K" - compact-short
-formatter.FormatMessage("{n, number, ::KK}", new { n = 1500 });          // "2 thousand" - compact-long
-formatter.FormatMessage("{n, number, ::compact-short}", new { n = 1500000 }); // "2M"
-formatter.FormatMessage("{n, number, ::compact-long}", new { n = 1500000 });  // "2 million"
+// Compact notation: two significant digits by default, with the locale's CLDR patterns
+formatter.FormatMessage("{n, number, ::K}", new { n = 1500 });           // "1.5K" - compact-short
+formatter.FormatMessage("{n, number, ::KK}", new { n = 1500 });          // "1.5 thousand" - compact-long
+formatter.FormatMessage("{n, number, ::compact-short}", new { n = 1500000 }); // "1.5M"
+formatter.FormatMessage("{n, number, ::compact-long}", new { n = 1500000 });  // "1.5 million"
+formatter.FormatMessage("{n, number, ::compact-short}", new { n = 12345 });   // "12K"
+new MessageFormatter("de").FormatMessage("{n, number, ::compact-short}", new { n = 1234567 }); // "1,2 Mio."
 
 // Scientific notation
-formatter.FormatMessage("{n, number, ::scientific}", new { n = 12345 }); // "1.23E+4"
+formatter.FormatMessage("{n, number, ::scientific}", new { n = 12345 });     // "1.2345E4"
+formatter.FormatMessage("{n, number, ::scientific/*ee}", new { n = 12345 }); // "1.2345E04"
+formatter.FormatMessage("{n, number, ::E+!0}", new { n = 12345 });           // "1.2345E+4"
 
 // Engineering notation (exponents in multiples of 3)
-formatter.FormatMessage("{n, number, ::engineering}", new { n = 12345 }); // "12.35E+3"
+formatter.FormatMessage("{n, number, ::engineering}", new { n = 12345 }); // "12.345E3"
 ```
 
 #### Sign Display
 
 | Verbose | Concise | Description |
 |---------|---------|-------------|
-| `sign-always` | `+!` | Always show sign (+42, -42) |
+| `sign-always` | `+!` | Always show sign (+42, -42, +0) |
 | `sign-never` | `+_` | Never show sign (42 for both positive and negative) |
 | `sign-except-zero` | `+?` | Show sign except for zero |
-| `sign-accounting` | `()` | Accounting format for negatives: (100) |
-| `sign-accounting-always` | - | Always show sign in accounting format |
+| `sign-negative` | `+-` | Show the minus sign except for negative zero |
+| `sign-accounting` | `()` | Locale's accounting format for negative currency: ($100.00) |
+| `sign-accounting-always` | `()!` | Accounting format, plus sign for positive values |
+| `sign-accounting-except-zero` | `()?` | Accounting format, no sign for zero |
+| `sign-accounting-negative` | `()-` | Accounting format, no sign for negative zero |
+
+The sign is decided after rounding: `-0.01` with `::sign-except-zero .0` is "0.0". As in ICU, the accounting
+styles use the locale's CLDR accounting pattern, so only currencies get parentheses (and only in locales whose
+pattern has them); other numbers keep the minus sign.
 
 ```csharp
 formatter.FormatMessage("{n, number, ::sign-always}", new { n = 42 });    // "+42"
-formatter.FormatMessage("{n, number, ::+!}", new { n = 42 });             // "+42"
-formatter.FormatMessage("{n, number, ::sign-accounting}", new { n = -100 }); // "(100)"
-formatter.FormatMessage("{n, number, ::()}", new { n = -100 });           // "(100)"
+formatter.FormatMessage("{n, number, ::+!}", new { n = 0 });              // "+0"
+formatter.FormatMessage("{n, number, ::currency/USD sign-accounting}", new { n = -100 }); // "($100.00)"
+formatter.FormatMessage("{n, number, ::sign-accounting}", new { n = -100 });              // "-100"
 ```
 
 #### Grouping (Thousands Separators)
@@ -210,9 +271,10 @@ formatter.FormatMessage("{n, number, ::()}", new { n = -100 });           // "(1
 | Verbose | Concise | Description |
 |---------|---------|-------------|
 | `group-off` | `,_` | No grouping separators |
-| `group-min2` | `,?` | Group only when 2+ digits in group |
-| `group-auto` | - | Automatic grouping (default) |
-| `group-always` | `,!` | Always apply grouping |
+| `group-min2` | `,?` | Group only from 5 integer digits on ("1234", "12,345") |
+| `group-auto` | - | The locale's grouping (default) |
+| `group-on-aligned` | `,!` | Always apply grouping (`group-always` is accepted too) |
+| `group-thousands` | `,=` | Groups of three, even in locales with other group sizes |
 
 ```csharp
 formatter.FormatMessage("{n, number, ::group-off}", new { n = 1234567 });  // "1234567"
@@ -242,18 +304,27 @@ With `unit-width-full-name`, the name is placed with the locale's CLDR unit patt
 
 > **Note:** Requires optional `Rh.MessageFormat.CldrData.Units` package for locale-specific patterns.
 
+Any CLDR unit can be named with or without its category (`meter` or `length-meter`).
+
 ```csharp
 formatter.FormatMessage("{n, number, ::unit/meter}", new { n = 5 });                      // "5 m"
 formatter.FormatMessage("{n, number, ::unit/meter unit-width-full-name}", new { n = 5 }); // "5 meters"
+formatter.FormatMessage("{n, number, ::unit/kilowatt}", new { n = 5 });                   // "5 kW"
+formatter.FormatMessage("{n, number, ::unit/kilometer per-measure-unit/hour}", new { n = 12 }); // "12 km/h"
 ```
 
 #### Percent and Permille
 
+As in ICU, the `percent` and `permille` skeleton tokens add the sign without changing the value.
+`%x100` (or `scale/100`) multiplies by 100. The `{n, number, percent}` argument style multiplies by 100
+and rounds to an integer. All of them use the locale's CLDR percent pattern ("25 %" in German, "%25" in Turkish).
+
 ```csharp
-formatter.FormatMessage("{n, number, ::percent}", new { n = 0.1234 });    // "12%" (multiplies by 100)
-formatter.FormatMessage("{n, number, ::%}", new { n = 0.1234 });          // "12%" (concise form)
-formatter.FormatMessage("{n, number, ::percent .00}", new { n = 0.1234 }); // "12.34%" (with precision)
-formatter.FormatMessage("{n, number, ::permille}", new { n = 0.005 });    // "5‰" (multiplies by 1000)
+formatter.FormatMessage("{n, number, ::percent}", new { n = 12.34 });      // "12.34%"
+formatter.FormatMessage("{n, number, ::%x100}", new { n = 0.1234 });       // "12.34%" (multiplies by 100)
+formatter.FormatMessage("{n, number, ::%x100 .0}", new { n = 0.1234 });    // "12.3%"
+formatter.FormatMessage("{n, number, percent}", new { n = 0.1234 });       // "12%" (argument style)
+formatter.FormatMessage("{n, number, ::permille}", new { n = 5 });         // "5‰"
 ```
 
 #### Ordinal Numbers
@@ -287,9 +358,9 @@ Combine currency formatting with compact notation:
 formatter.FormatMessage("{n, number, ::currency/USD compact-short}", new { n = 1500000 }); // "$1.5M"
 formatter.FormatMessage("{n, number, ::currency/USD K}", new { n = 1000 });                 // "$1K"
 
-// Compact long currency
-formatter.FormatMessage("{n, number, ::currency/USD compact-long}", new { n = 1000000 });  // "$1 million"
-formatter.FormatMessage("{n, number, ::currency/USD KK}", new { n = 1000000000 });         // "$1 billion"
+// Compact long currency: as in ICU, currencies use the short compact forms
+formatter.FormatMessage("{n, number, ::currency/USD compact-long}", new { n = 1000000 });  // "$1M"
+formatter.FormatMessage("{n, number, ::currency/USD KK}", new { n = 1000000000 });         // "$1B"
 
 // With other currencies
 formatter.FormatMessage("{n, number, ::currency/EUR compact-short}", new { n = 2500000 }); // "€2.5M"
@@ -309,7 +380,7 @@ Multiple skeleton tokens can be combined (space-separated):
 
 ```csharp
 formatter.FormatMessage("{n, number, ::currency/USD sign-always}", new { n = 100 }); // "+$100.00"
-formatter.FormatMessage("{n, number, ::percent .00}", new { n = 0.1234 });           // "12.34%"
+formatter.FormatMessage("{n, number, ::%x100 .00}", new { n = 0.1234 });            // "12.34%"
 formatter.FormatMessage("{n, number, ::compact-short .0}", new { n = 1234567 });     // "1.2M"
 formatter.FormatMessage("{n, number, ::scale/1000 group-auto}", new { n = 1.5 });    // "1,500"
 ```
@@ -349,11 +420,12 @@ Format durations from seconds, TimeSpan, or ISO 8601 duration strings:
 // Timer format (HH:MM:SS)
 formatter.FormatMessage("{d, duration, timer}", new { d = 3661 }); // "1:01:01"
 
-// Long format (words)
-formatter.FormatMessage("{d, duration, long}", new { d = 3661 });  // "1 hour 1 minute 1 second"
+// Long format (words): CLDR unit names joined with the locale's unit list pattern
+formatter.FormatMessage("{d, duration, long}", new { d = 3661 });  // "1 hour, 1 minute, 1 second"
+new MessageFormatter("de").FormatMessage("{d, duration}", new { d = 3661 }); // "1 Stunde, 1 Minute und 1 Sekunde"
 
 // Short format
-formatter.FormatMessage("{d, duration, short}", new { d = 3661 }); // "1 hr 1 min 1 sec"
+formatter.FormatMessage("{d, duration, short}", new { d = 3661 }); // "1 hr, 1 min, 1 sec"
 
 // Narrow format
 formatter.FormatMessage("{d, duration, narrow}", new { d = 3661 }); // "1h 1m 1s"
@@ -368,28 +440,40 @@ formatter.FormatMessage("{d, duration, timer}", new { d = "PT1H30M" }); // "1:30
 
 ### Number Range Formatting
 
-Format number ranges with locale-appropriate separators:
+Format number ranges with the locale's CLDR range pattern. As in ICU, a unit or a symbol longer than one
+character that both numbers share is written once, and the separator gets spaces when the first number keeps
+an affix of its own:
 
 ```csharp
 // Basic range
 formatter.FormatMessage("{min, numberRange, max}", new { min = 1, max = 10 });
-// Result: "1–10" (with en-dash)
+// Result: "1–10" (en), "1-10" (es), "1～10" (ja)
 
 // With currency skeleton
 formatter.FormatMessage("{min, numberRange, max, ::currency/USD}", new { min = 100, max = 500 });
-// Result: "$100.00–$500.00"
+// Result: "$100.00 – $500.00"
 
-// With percent skeleton
-formatter.FormatMessage("{min, numberRange, max, ::%}", new { min = 0.1, max = 0.5 });
-// Result: "10%–50%"
+// With percent skeleton (%x100 multiplies by 100)
+formatter.FormatMessage("{min, numberRange, max, ::%x100}", new { min = 0.1, max = 0.5 });
+// Result: "10% – 50%"
+
+// A shared unit is written once, in the plural form of the range
+formatter.FormatMessage("{min, numberRange, max, ::unit/kilometer}", new { min = 3, max = 5 });
+// Result: "3–5 km"
+formatter.FormatMessage("{min, numberRange, max, ::unit/kilometer unit-width-full-name}", new { min = 1, max = 5 });
+// Result: "1–5 kilometers"
+
+// Numbers that are equal after rounding are one approximate number
+formatter.FormatMessage("{min, numberRange, max}", new { min = 4.6, max = 5 });
+// Result: "~5"
 
 // With compact notation
 formatter.FormatMessage("{min, numberRange, max, ::compact-short}", new { min = 1000, max = 5000 });
-// Result: "1K–5K"
+// Result: "1K – 5K"
 
 // In context
 formatter.FormatMessage("Price range: {min, numberRange, max, ::currency/USD}", new { min = 10, max = 50 });
-// Result: "Price range: $10.00–$50.00"
+// Result: "Price range: $10.00 – $50.00"
 ```
 
 ### Spellout (Number to Words)
@@ -562,7 +646,8 @@ var options = new MessageFormatterOptions
     // Set this to enable fallback when exact locale data is not found.
     DefaultFallbackLocale = "en",
     CldrDataProvider = new CldrDataProvider(),  // CLDR data source
-    CultureInfoCache = new CultureInfoCache()   // CultureInfo caching
+    CultureInfoCache = new CultureInfoCache(),  // CultureInfo caching
+    MaxNestingDepth = 100                       // Deeper patterns are rejected (default 100)
 };
 
 var formatter = new MessageFormatter("de-DE", options);

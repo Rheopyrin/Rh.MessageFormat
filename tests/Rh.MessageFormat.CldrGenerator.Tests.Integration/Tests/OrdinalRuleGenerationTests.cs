@@ -33,7 +33,9 @@ public class OrdinalRuleGenerationTests : IDisposable
         var result = compiler.CompileDirectory(outputDir);
 
         if (!result.Success || result.Assembly == null)
+        {
             return null;
+        }
 
         return new GeneratedCodeValidator(result.Assembly);
     }

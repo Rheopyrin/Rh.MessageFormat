@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 using Rh.MessageFormat.Ast.Elements;
 using Rh.MessageFormat.Exceptions;
 using Rh.MessageFormat.Formatting.Skeletons;
@@ -13,12 +12,11 @@ namespace Rh.MessageFormat.Ast.Parser;
 /// </summary>
 internal sealed partial class MessageParser
 {
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private MessageElement CreateElement(string variable, string? formatter, string? arguments, SourceSpan span)
+    private MessageElement CreateElement(string variable, string formatter, bool isCustom, string? arguments, SourceSpan span)
     {
-        if (formatter == null)
+        if (isCustom)
         {
-            return new ArgumentElement(variable, span);
+            return new CustomFormatterElement(variable, formatter, arguments?.Trim(), span);
         }
 
         return formatter switch
@@ -28,15 +26,12 @@ internal sealed partial class MessageParser
             Formatters.Time => CreateTimeElement(variable, arguments, span),
             Formatters.DateTime => CreateDateTimeElement(variable, arguments, span),
             Formatters.DateRange => CreateDateRangeElement(variable, arguments, span),
-            Formatters.Plural => CreatePluralElement(variable, arguments, span),
-            Formatters.Select => CreateSelectElement(variable, arguments, span),
-            Formatters.SelectOrdinal => CreateSelectOrdinalElement(variable, arguments, span),
             Formatters.List => CreateListElement(variable, arguments, span),
             Formatters.RelativeTime => CreateRelativeTimeElement(variable, arguments, span),
             Formatters.Duration => CreateDurationElement(variable, arguments, span),
             Formatters.NumberRange => CreateNumberRangeElement(variable, arguments, span),
             Formatters.Spellout => CreateSpelloutElement(variable, arguments, span),
-            _ => new CustomFormatterElement(variable, formatter, arguments?.Trim(), span) // Custom formatter
+            _ => throw new MessageFormatterException($"Unsupported argument type '{formatter}' at line {span.Line}, column {span.Column}")
         };
     }
 
@@ -52,7 +47,7 @@ internal sealed partial class MessageParser
         // Check for skeleton syntax (prefixed with ::)
         if (trimmed.StartsWith(Sequences.SkeletonPrefix))
         {
-            var skeleton = trimmed.Substring(2);
+            var skeleton = trimmed.Substring(Sequences.SkeletonPrefix.Length);
             var options = NumberSkeletonParser.Parse(skeleton);
             return new NumberElement(variable, options, span);
         }
@@ -92,7 +87,7 @@ internal sealed partial class MessageParser
         // Check for skeleton syntax (prefixed with ::)
         if (trimmed.StartsWith(Sequences.SkeletonPrefix))
         {
-            var skeleton = trimmed.Substring(2);
+            var skeleton = trimmed.Substring(Sequences.SkeletonPrefix.Length);
             return new DateElement(variable, skeleton, isSkeleton: true, span);
         }
 
@@ -130,7 +125,7 @@ internal sealed partial class MessageParser
         // Check for skeleton syntax (prefixed with ::)
         if (trimmed.StartsWith(Sequences.SkeletonPrefix))
         {
-            var skeleton = trimmed.Substring(2);
+            var skeleton = trimmed.Substring(Sequences.SkeletonPrefix.Length);
             return new TimeElement(variable, skeleton, isSkeleton: true, span);
         }
 
@@ -168,7 +163,7 @@ internal sealed partial class MessageParser
         // Check for skeleton syntax (prefixed with ::)
         if (trimmed.StartsWith(Sequences.SkeletonPrefix))
         {
-            var skeleton = trimmed.Substring(2);
+            var skeleton = trimmed.Substring(Sequences.SkeletonPrefix.Length);
             return new DateTimeElement(variable, skeleton, isSkeleton: true, span);
         }
 
@@ -205,7 +200,7 @@ internal sealed partial class MessageParser
         var trimmed = arguments.Trim();
 
         // Find the first comma that separates end variable from style/skeleton
-        var commaIndex = trimmed.IndexOf(',');
+        var commaIndex = trimmed.IndexOf(Chars.Comma);
         string endVariable;
         string? style = null;
 
@@ -274,7 +269,7 @@ internal sealed partial class MessageParser
 
         if (!string.IsNullOrWhiteSpace(arguments))
         {
-            var parts = arguments.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var parts = arguments.Trim().Split(Common.SpaceChar, StringSplitOptions.RemoveEmptyEntries);
 
             // First part is the field (required for meaningful usage)
             if (parts.Length > 0)
@@ -332,7 +327,7 @@ internal sealed partial class MessageParser
         {
             return new DurationElement(variable, DurationStyle.Narrow, span);
         }
-        if (string.Equals(trimmed, "timer", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(trimmed, Constants.Duration.TimerStyle, StringComparison.OrdinalIgnoreCase))
         {
             return new DurationElement(variable, DurationStyle.Timer, span);
         }
@@ -352,7 +347,7 @@ internal sealed partial class MessageParser
         var trimmed = arguments.Trim();
 
         // Find the first comma that separates end variable from skeleton
-        var commaIndex = trimmed.IndexOf(',');
+        var commaIndex = trimmed.IndexOf(Chars.Comma);
         string endVariable;
         string? format = null;
 
@@ -376,7 +371,7 @@ internal sealed partial class MessageParser
         // Check for skeleton syntax
         if (!string.IsNullOrEmpty(format) && format.StartsWith(Sequences.SkeletonPrefix))
         {
-            var skeleton = format.Substring(2);
+            var skeleton = format.Substring(Sequences.SkeletonPrefix.Length);
             var options = NumberSkeletonParser.Parse(skeleton);
             return new NumberRangeElement(variable, endVariable, options, span);
         }
@@ -394,19 +389,19 @@ internal sealed partial class MessageParser
         var trimmed = arguments.Trim();
 
         // Check for predefined styles using case-insensitive comparison
-        if (string.Equals(trimmed, "cardinal", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(trimmed, SpelloutStyles.Cardinal, StringComparison.OrdinalIgnoreCase))
         {
             return new SpelloutElement(variable, SpelloutStyle.Cardinal, span);
         }
-        if (string.Equals(trimmed, "ordinal", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(trimmed, SpelloutStyles.Ordinal, StringComparison.OrdinalIgnoreCase))
         {
             return new SpelloutElement(variable, SpelloutStyle.Ordinal, span);
         }
-        if (string.Equals(trimmed, "verbose", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(trimmed, SpelloutStyles.Verbose, StringComparison.OrdinalIgnoreCase))
         {
             return new SpelloutElement(variable, SpelloutStyle.Verbose, span);
         }
-        if (string.Equals(trimmed, "year", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(trimmed, SpelloutStyles.Year, StringComparison.OrdinalIgnoreCase))
         {
             return new SpelloutElement(variable, SpelloutStyle.Year, span);
         }

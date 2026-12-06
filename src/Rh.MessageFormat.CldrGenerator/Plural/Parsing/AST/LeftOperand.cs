@@ -14,7 +14,9 @@ public class ModuloOperand : ILeftOperand
     public override bool Equals(object? obj)
     {
         if (obj is ModuloOperand op)
+        {
             return op.Operand == Operand && op.ModValue == ModValue;
+        }
 
         return this == obj;
     }

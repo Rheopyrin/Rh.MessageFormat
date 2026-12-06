@@ -96,7 +96,7 @@ public class LocaleCodeGenerator
         await numberSystemGenerator.GenerateAsync(collector.NumberSystemDigits, outputDir, ct);
 
         // Generate CurrencyFractions.g.cs with ISO 4217 fraction digits
-        await CurrencyFractionsCodeGenerator.GenerateAsync(collector.CurrencyFractionDigits, outputDir, ct);
+        await CurrencyFractionsCodeGenerator.GenerateAsync(collector.CurrencyFractionDigits, outputDir, ct, collector.CurrencyCashRounding);
 
         // Generate the provider registry with all locales (including those reusing classes)
         await GenerateProviderRegistryAsync(templateEngine, outputDir, locales, ct);

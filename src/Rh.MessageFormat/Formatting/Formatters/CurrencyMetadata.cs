@@ -52,7 +52,9 @@ internal static class CurrencyMetadata
         {
             return category switch
             {
+                Plurals.Zero when !string.IsNullOrEmpty(data.DisplayNameZero) => data.DisplayNameZero!,
                 Plurals.One when !string.IsNullOrEmpty(data.DisplayNameOne) => data.DisplayNameOne,
+                Plurals.Two when !string.IsNullOrEmpty(data.DisplayNameTwo) => data.DisplayNameTwo!,
                 Plurals.Few when !string.IsNullOrEmpty(data.DisplayNameFew) => data.DisplayNameFew!,
                 Plurals.Many when !string.IsNullOrEmpty(data.DisplayNameMany) => data.DisplayNameMany!,
                 Plurals.Other when !string.IsNullOrEmpty(data.DisplayNameOther) => data.DisplayNameOther,
@@ -158,7 +160,11 @@ internal static class CurrencyMetadata
 
         // Try base locale
         var dashIndex = locale.IndexOf('-');
-        if (dashIndex < 0) dashIndex = locale.IndexOf('_');
+        if (dashIndex < 0)
+        {
+            dashIndex = locale.IndexOf('_');
+        }
+
         if (dashIndex > 0)
         {
             var baseLocale = locale.Substring(0, dashIndex);

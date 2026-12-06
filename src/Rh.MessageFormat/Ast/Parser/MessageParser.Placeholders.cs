@@ -1,142 +1,142 @@
 using Rh.MessageFormat.Ast.Elements;
-using Rh.MessageFormat.Exceptions;
+using static Rh.MessageFormat.Constants;
 using static Rh.MessageFormat.Constants.Parser;
 
 namespace Rh.MessageFormat.Ast.Parser;
 
 /// <summary>
-/// Placeholder parsing methods.
+/// Argument parsing: {name}, {name, type, style}.
 /// </summary>
 internal sealed partial class MessageParser
 {
-    private MessageElement ParsePlaceholder(string pattern, ref int pos, ref int line, ref int column,
-        int startPos, int startLine, int startColumn)
+    /// <summary>
+    /// Parses an argument: <c>{name}</c>, <c>{name, type}</c>, <c>{name, type, style}</c>,
+    /// or a plural/select/selectordinal argument with its options.
+    /// </summary>
+    private MessageElement ParseArgument(State s, int depth, bool inPlural)
     {
-        // Skip opening brace
-        pos++;
-        column++;
+        var startPos = s.Pos;
+        var startLine = s.Line;
+        var startColumn = s.Column;
 
-        // Parse variable name
-        SkipWhitespace(pattern, ref pos, ref line, ref column);
-        var variable = ParseIdentifier(pattern, ref pos, ref column);
+        s.Advance(); // {
+        s.SkipWhitespace();
 
-        SkipWhitespace(pattern, ref pos, ref line, ref column);
-
-        // Check for formatter type
-        string? formatterName = null;
-        string? arguments = null;
-
-        if (pos < pattern.Length && pattern[pos] == Chars.Comma)
+        var name = ParseIdentifier(s);
+        if (name.Length == 0)
         {
-            pos++;
-            column++;
+            throw s.Error("Expected an argument name");
+        }
 
-            SkipWhitespace(pattern, ref pos, ref line, ref column);
-            formatterName = ParseIdentifier(pattern, ref pos, ref column);
+        s.SkipWhitespace();
+        if (s.AtEnd)
+        {
+            throw s.ErrorAt($"Expected closing brace for argument '{{{name}'", startLine, startColumn);
+        }
 
-            SkipWhitespace(pattern, ref pos, ref line, ref column);
+        if (s.Current == Chars.CloseBrace)
+        {
+            s.Advance();
+            return new ArgumentElement(name, new SourceSpan(startPos, s.Pos - 1, startLine, startColumn));
+        }
 
-            // Check for arguments
-            if (pos < pattern.Length && pattern[pos] == Chars.Comma)
+        if (s.Current != Chars.Comma)
+        {
+            throw s.Error($"Expected ',' or closing brace after argument name '{name}'");
+        }
+
+        s.Advance(); // ,
+        s.SkipWhitespace();
+
+        var type = ParseIdentifier(s);
+        if (type.Length == 0)
+        {
+            throw s.Error($"Expected an argument type after '{name},'");
+        }
+
+        var knownType = ResolveType(type);
+        s.SkipWhitespace();
+
+        if (knownType == Formatters.Plural || knownType == Formatters.SelectOrdinal || knownType == Formatters.Select)
+        {
+            if (s.AtEnd || s.Current != Chars.Comma)
             {
-                pos++;
-                column++;
-
-                SkipWhitespace(pattern, ref pos, ref line, ref column);
-
-                // Collect everything until the matching closing brace
-                arguments = CollectArguments(pattern, ref pos, ref line, ref column);
+                throw s.Error($"The {knownType} argument '{name}' requires cases");
             }
+
+            s.Advance(); // ,
+            return ParseChoiceArgument(s, name, knownType, depth, inPlural, startPos, startLine, startColumn);
         }
 
-        // Find and skip closing brace
-        SkipWhitespace(pattern, ref pos, ref line, ref column);
-        if (pos < pattern.Length && pattern[pos] == Chars.CloseBrace)
+        string? style = null;
+        if (!s.AtEnd && s.Current == Chars.Comma)
         {
-            pos++;
-            column++;
+            s.Advance(); // ,
+            style = ParseStyleText(s, startLine, startColumn);
         }
-        else
+
+        if (s.AtEnd || s.Current != Chars.CloseBrace)
         {
-            throw new MessageFormatterException($"Expected closing brace at line {line}, column {column}");
+            if (s.AtEnd)
+            {
+                throw s.ErrorAt($"Expected closing brace for argument '{{{name}'", startLine, startColumn);
+            }
+
+            throw s.Error($"Expected closing brace for argument '{name}'");
         }
 
-        var span = new SourceSpan(startPos, pos - 1, startLine, startColumn);
-
-        // Create appropriate element type
-        return CreateElement(variable, formatterName, arguments, span);
+        s.Advance(); // }
+        var span = new SourceSpan(startPos, s.Pos - 1, startLine, startColumn);
+        return CreateElement(name, knownType ?? type, knownType == null, style, span);
     }
 
-    private string CollectArguments(string pattern, ref int pos, ref int line, ref int column)
+    /// <summary>
+    /// Collects the style text of a simple argument up to (not including) the closing brace.
+    /// Apostrophes quote text, and nested braces must balance.
+    /// </summary>
+    private static string ParseStyleText(State s, int argLine, int argColumn)
     {
-        var start = pos;
-        var braceBalance = 1; // We're inside the main placeholder's braces
-        var insideEscapeSequence = false;
+        var start = s.Pos;
+        var braceDepth = 0;
 
-        while (pos < pattern.Length && braceBalance > 0)
+        while (!s.AtEnd)
         {
-            var c = pattern[pos];
+            var c = s.Current;
 
             if (c == Chars.Quote)
             {
-                if (pos + 1 < pattern.Length)
+                s.Advance();
+                while (!s.AtEnd && s.Current != Chars.Quote)
                 {
-                    var next = pattern[pos + 1];
-                    if (next == Chars.Quote)
-                    {
-                        pos += 2;
-                        column += 2;
-                        continue;
-                    }
-                    if (next == Chars.OpenBrace || next == Chars.CloseBrace || next == Chars.Hash)
-                    {
-                        insideEscapeSequence = true;
-                        pos += 2;
-                        column += 2;
-                        continue;
-                    }
+                    s.Advance();
                 }
 
-                if (insideEscapeSequence)
+                if (s.AtEnd)
                 {
-                    insideEscapeSequence = false;
+                    throw s.ErrorAt("Quoted text in the argument style is not closed", argLine, argColumn);
                 }
 
-                pos++;
-                column++;
+                s.Advance();
                 continue;
             }
 
-            if (!insideEscapeSequence)
+            if (c == Chars.OpenBrace)
             {
-                if (c == Chars.OpenBrace)
+                braceDepth++;
+            }
+            else if (c == Chars.CloseBrace)
+            {
+                if (braceDepth == 0)
                 {
-                    braceBalance++;
+                    break;
                 }
-                else if (c == Chars.CloseBrace)
-                {
-                    braceBalance--;
-                    if (braceBalance == 0)
-                    {
-                        // Don't include the final closing brace
-                        return pattern.Substring(start, pos - start);
-                    }
-                }
+
+                braceDepth--;
             }
 
-            if (c == Chars.Newline)
-            {
-                line++;
-                column = 1;
-            }
-            else
-            {
-                column++;
-            }
-
-            pos++;
+            s.Advance();
         }
 
-        return pattern.Substring(start, pos - start);
+        return s.Text.Substring(start, s.Pos - start);
     }
 }

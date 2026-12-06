@@ -156,9 +156,8 @@ public class NumberRangeElementTests
         var formatter = new MessageFormatter("en", TestOptions.WithEnglish());
         var result = formatter.FormatMessage("{min, numberRange, max}", new { min = 5, max = 5 });
 
-        // Should still format with the separator
-        Assert.Contains("5", result);
-        Assert.Contains("\u2013", result); // en-dash
+        // As in ICU, equal numbers are one approximate number
+        Assert.Equal("~5", result);
     }
 
     [Fact]
@@ -207,8 +206,8 @@ public class NumberRangeElementTests
         var formatter = new MessageFormatter("en", TestOptions.WithEnglish());
         var result = formatter.FormatMessage("{min, numberRange, max}", new { min = 1, max = 10 });
 
-        // English uses thin space + en-dash + thin space
-        Assert.Contains("\u2013", result); // en-dash
+        // CLDR range pattern "{0}–{1}"
+        Assert.Equal("1\u201310", result);
     }
 
     [Fact]

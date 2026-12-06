@@ -1,35 +1,13 @@
 using System;
-using System.Runtime.CompilerServices;
-using static Rh.MessageFormat.Constants.Numbers;
-using static Rh.MessageFormat.Constants.Numbers.Skeleton;
+using Rh.MessageFormat.Exceptions;
+using Rh.MessageFormat.Formatting.Numbers;
 
 namespace Rh.MessageFormat.Formatting.Skeletons;
 
 /// <summary>
-/// Parses ICU number skeleton strings into NumberFormatOptions.
-///
-/// Supported skeleton tokens:
-/// - percent, % - Format as percentage
-/// - permille - Format as permille
-/// - currency/XXX - Format as currency with given code
-/// - compact-short, K - Compact notation (short)
-/// - compact-long, KK - Compact notation (long)
-/// - scientific - Scientific notation
-/// - engineering - Engineering notation
-/// - scale/N - Scale by factor N
-/// - .00 - Exactly 2 fraction digits
-/// - .## - At most 2 fraction digits
-/// - .0# - 1 to 2 fraction digits
-/// - precision-integer, . - No fraction digits (round to integer)
-/// - @@@ - Exactly 3 significant digits
-/// - sign-always, +! - Always show sign
-/// - sign-never, +_ - Never show sign
-/// - sign-except-zero, +? - Show sign except for zero
-/// - sign-accounting, () - Accounting format
-/// - group-off, ,_ - No grouping
-/// - group-min2, ,? - Group only with 2+ digits
-/// - integer-width/*000 - Minimum integer digits
-/// - unit/XXX - Unit formatting
+/// Parses ICU number skeletons (the text after <c>::</c>) into <see cref="NumberFormatOptions"/>.
+/// Follows the ICU skeleton syntax, long and concise forms, and rejects unknown tokens.
+/// See https://unicode-org.github.io/icu/userguide/format_parse/numbers/skeletons.html
 /// </summary>
 internal static class NumberSkeletonParser
 {
@@ -37,7 +15,7 @@ internal static class NumberSkeletonParser
     /// Parses a number skeleton string into options.
     /// </summary>
     /// <param name="skeleton">The skeleton string (without :: prefix).</param>
-    /// <returns>The parsed options.</returns>
+    /// <exception cref="MessageFormatterException">The skeleton has an unknown or invalid token.</exception>
     public static NumberFormatOptions Parse(string skeleton)
     {
         var options = new NumberFormatOptions();
@@ -47,416 +25,585 @@ internal static class NumberSkeletonParser
             return options;
         }
 
-        var span = skeleton.AsSpan().Trim();
-        var pos = 0;
-
-        while (pos < span.Length)
+        foreach (var token in skeleton.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
-            // Skip whitespace
-            while (pos < span.Length && char.IsWhiteSpace(span[pos]))
-            {
-                pos++;
-            }
-
-            if (pos >= span.Length) break;
-
-            // Find end of token (space or end)
-            var tokenStart = pos;
-            while (pos < span.Length && !char.IsWhiteSpace(span[pos]))
-            {
-                pos++;
-            }
-
-            var token = span.Slice(tokenStart, pos - tokenStart);
             ParseToken(token, options);
         }
 
         return options;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void ParseToken(ReadOnlySpan<char> token, NumberFormatOptions options)
+    private static void ParseToken(string token, NumberFormatOptions options)
     {
-        if (token.IsEmpty) return;
+        var slash = token.IndexOf('/');
+        var stem = slash < 0 ? token : token.Substring(0, slash);
+        var optionText = slash < 0 ? null : token.Substring(slash + 1);
 
-        // Check for precision patterns first (start with . or @)
-        if (token[0] == Symbols.FractionStart)
+        // Precision: .00##, .00+, .##/@@@+, .00/w, @@@, @@#, @@+
+        if (stem.Length > 0 && (stem[0] == '.' || stem[0] == '@'))
         {
-            ParseFractionPrecision(token, options);
+            ParsePrecision(token, stem, optionText, options);
             return;
         }
 
-        if (token[0] == Symbols.SignificantDigit)
+        // Concise scientific: E0, EE0, E00, E+!0, EE+?00
+        if (stem.Length > 1 && stem[0] == 'E' && optionText == null && TryParseConciseScientific(stem, options))
         {
-            ParseSignificantDigitsPrecision(token, options);
             return;
         }
 
-        // Check for concise notations
-        if (token.Length == 1)
+        // Concise integer width: 000 (minimum integer digits)
+        if (stem.Length > 0 && stem[0] == '0' && optionText == null && IsAll(stem, '0'))
         {
-            switch (token[0])
-            {
-                case PercentChar:
-                    options.IsPercent = true;
-                    return;
-                case CompactShortChar:
-                    options.Notation = NumberNotation.CompactShort;
-                    return;
-            }
+            options.MinimumIntegerDigits = stem.Length;
+            options.MaximumIntegerDigits = -1;
+            return;
         }
 
-        if (token.Length == 2)
+        if (optionText != null)
         {
-            if (token[0] == CompactShortChar && token[1] == CompactShortChar)
-            {
+            ParseStemWithOption(token, stem, optionText, options);
+            return;
+        }
+
+        switch (token)
+        {
+            // Units
+            case Constants.Numbers.Skeleton.Percent:
+            case Constants.Numbers.Skeleton.PercentToken:
+                options.IsPercent = true;
+                return;
+            case Constants.Numbers.Skeleton.PercentX100:
+                options.IsPercent = true;
+                options.Scale = DecimalQuantity.FromLong(100);
+                return;
+            case Constants.Numbers.Skeleton.Permille:
+                options.IsPermille = true;
+                return;
+            case Constants.Numbers.Skeleton.BaseUnit:
+                return;
+            case Constants.Numbers.Skeleton.Ordinal:
+                options.IsOrdinal = true;
+                return;
+
+            // Notation
+            case Constants.Numbers.Skeleton.CompactShort:
+            case Constants.Numbers.Skeleton.CompactShortToken:
+                options.Notation = NumberNotation.CompactShort;
+                return;
+            case Constants.Numbers.Skeleton.CompactLong:
+            case Constants.Numbers.Skeleton.CompactLongToken:
                 options.Notation = NumberNotation.CompactLong;
                 return;
-            }
-            if (token[0] == Symbols.Plus && token[1] == '!')
-            {
-                options.SignDisplay = SignDisplay.Always;
+            case Constants.Numbers.Skeleton.Scientific:
+                options.Notation = NumberNotation.Scientific;
                 return;
-            }
-            if (token[0] == Symbols.Plus && token[1] == '_')
-            {
-                options.SignDisplay = SignDisplay.Never;
+            case Constants.Numbers.Skeleton.Engineering:
+                options.Notation = NumberNotation.Engineering;
                 return;
-            }
-            if (token[0] == Symbols.Plus && token[1] == '?')
-            {
-                options.SignDisplay = SignDisplay.ExceptZero;
+            case Constants.Numbers.Skeleton.NotationSimple:
+                options.Notation = NumberNotation.Standard;
                 return;
-            }
-            if (token[0] == '(' && token[1] == ')')
-            {
-                options.SignDisplay = SignDisplay.Accounting;
+
+            // Precision
+            case Constants.Numbers.Skeleton.PrecisionInteger:
+                SetFraction(options, 0, 0);
                 return;
-            }
-            if (token[0] == ',' && token[1] == '_')
-            {
+            case Constants.Numbers.Skeleton.PrecisionUnlimited:
+                options.Precision = new NumberPrecision { Kind = PrecisionKind.Unlimited };
+                return;
+            case Constants.Numbers.Skeleton.PrecisionCurrencyStandard:
+                options.Precision = new NumberPrecision { Kind = PrecisionKind.CurrencyStandard };
+                return;
+            case Constants.Numbers.Skeleton.PrecisionCurrencyCash:
+                options.Precision = new NumberPrecision { Kind = PrecisionKind.CurrencyCash };
+                return;
+
+            // Rounding mode
+            case Constants.Numbers.Skeleton.RoundingCeiling: options.RoundingMode = RoundingMode.Ceiling; return;
+            case Constants.Numbers.Skeleton.RoundingFloor: options.RoundingMode = RoundingMode.Floor; return;
+            case Constants.Numbers.Skeleton.RoundingDown: options.RoundingMode = RoundingMode.Down; return;
+            case Constants.Numbers.Skeleton.RoundingUp: options.RoundingMode = RoundingMode.Up; return;
+            case Constants.Numbers.Skeleton.RoundingHalfEven: options.RoundingMode = RoundingMode.HalfEven; return;
+            case Constants.Numbers.Skeleton.RoundingHalfOdd: options.RoundingMode = RoundingMode.HalfOdd; return;
+            case Constants.Numbers.Skeleton.RoundingHalfCeiling: options.RoundingMode = RoundingMode.HalfCeiling; return;
+            case Constants.Numbers.Skeleton.RoundingHalfFloor: options.RoundingMode = RoundingMode.HalfFloor; return;
+            case Constants.Numbers.Skeleton.RoundingHalfDown: options.RoundingMode = RoundingMode.HalfDown; return;
+            case Constants.Numbers.Skeleton.RoundingHalfUp: options.RoundingMode = RoundingMode.HalfUp; return;
+            case Constants.Numbers.Skeleton.RoundingUnnecessary: options.RoundingMode = RoundingMode.Unnecessary; return;
+
+            // Integer width
+            case Constants.Numbers.Skeleton.IntegerWidthTrunc:
+                options.MinimumIntegerDigits = 0;
+                options.MaximumIntegerDigits = 0;
+                return;
+
+            // Grouping
+            case Constants.Numbers.Skeleton.GroupOff:
+            case Constants.Numbers.Skeleton.GroupOffToken:
                 options.Grouping = GroupingStrategy.Off;
                 return;
-            }
-            if (token[0] == ',' && token[1] == '?')
-            {
+            case Constants.Numbers.Skeleton.GroupMin2:
+            case Constants.Numbers.Skeleton.GroupMin2Token:
                 options.Grouping = GroupingStrategy.Min2;
                 return;
-            }
-            if (token[0] == ',' && token[1] == '!')
-            {
+            case Constants.Numbers.Skeleton.GroupAuto:
+                options.Grouping = GroupingStrategy.Auto;
+                return;
+            case Constants.Numbers.Skeleton.GroupOnAligned:
+            case Constants.Numbers.Skeleton.GroupAlways:
+            case Constants.Numbers.Skeleton.GroupAlwaysToken:
                 options.Grouping = GroupingStrategy.Always;
                 return;
-            }
-        }
-
-        // Check for tokens with options (stem/option)
-        var slashIndex = token.IndexOf('/');
-        if (slashIndex > 0)
-        {
-            var stem = token.Slice(0, slashIndex);
-            var option = token.Slice(slashIndex + 1);
-
-            if (stem.SequenceEqual(CurrencyStem.AsSpan()))
-            {
-                options.CurrencyCode = option.ToString().ToUpperInvariant();
+            case Constants.Numbers.Skeleton.GroupThousands:
+            case Constants.Numbers.Skeleton.GroupThousandsToken:
+                options.Grouping = GroupingStrategy.Thousands;
                 return;
-            }
 
-            if (stem.SequenceEqual(ScaleStem.AsSpan()))
-            {
-                if (double.TryParse(option.ToString(), out var scale))
-                {
-                    options.Scale = scale;
-                }
+            // Numbering system
+            case Constants.Numbers.Skeleton.Latin:
+                options.NumberingSystem = Constants.NumberingSystems.Latin;
                 return;
-            }
 
-            if (stem.SequenceEqual(UnitStem.AsSpan()) || stem.SequenceEqual(MeasureUnitStem.AsSpan()))
-            {
-                options.Unit = option.ToString();
+            // Sign display
+            case Constants.Numbers.Skeleton.SignAuto: options.SignDisplay = SignDisplay.Auto; return;
+            case Constants.Numbers.Skeleton.SignAlways:
+            case Constants.Numbers.Skeleton.SignAlwaysToken:
+                options.SignDisplay = SignDisplay.Always;
                 return;
-            }
-
-            if (stem.SequenceEqual(IntegerWidthStem.AsSpan()))
-            {
-                ParseIntegerWidth(option, options);
+            case Constants.Numbers.Skeleton.SignNever:
+            case Constants.Numbers.Skeleton.SignNeverToken:
+                options.SignDisplay = SignDisplay.Never;
                 return;
-            }
+            case Constants.Numbers.Skeleton.SignExceptZero:
+            case Constants.Numbers.Skeleton.SignExceptZeroToken:
+                options.SignDisplay = SignDisplay.ExceptZero;
+                return;
+            case Constants.Numbers.Skeleton.SignNegative:
+            case Constants.Numbers.Skeleton.SignNegativeToken:
+                options.SignDisplay = SignDisplay.Negative;
+                return;
+            case Constants.Numbers.Skeleton.SignAccounting:
+            case Constants.Numbers.Skeleton.AccountingToken:
+                options.SignDisplay = SignDisplay.Accounting;
+                return;
+            case Constants.Numbers.Skeleton.SignAccountingAlways:
+            case Constants.Numbers.Skeleton.AccountingAlwaysToken:
+                options.SignDisplay = SignDisplay.AccountingAlways;
+                return;
+            case Constants.Numbers.Skeleton.SignAccountingExceptZero:
+            case Constants.Numbers.Skeleton.AccountingExceptZeroToken:
+                options.SignDisplay = SignDisplay.AccountingExceptZero;
+                return;
+            case Constants.Numbers.Skeleton.SignAccountingNegative:
+            case Constants.Numbers.Skeleton.AccountingNegativeToken:
+                options.SignDisplay = SignDisplay.AccountingNegative;
+                return;
+
+            // Unit width
+            case Constants.Numbers.Skeleton.UnitWidthNarrow:
+                options.UnitDisplay = UnitDisplay.Narrow;
+                options.CurrencyDisplay = CurrencyDisplay.NarrowSymbol;
+                return;
+            case Constants.Numbers.Skeleton.UnitWidthShort:
+            case Constants.Numbers.Skeleton.UnitWidthFormal:
+            case Constants.Numbers.Skeleton.UnitWidthVariant:
+            case Constants.Numbers.Skeleton.CurrencySymbol:
+                options.UnitDisplay = UnitDisplay.Short;
+                options.CurrencyDisplay = CurrencyDisplay.Symbol;
+                return;
+            case Constants.Numbers.Skeleton.CurrencyNarrowSymbol:
+                options.CurrencyDisplay = CurrencyDisplay.NarrowSymbol;
+                return;
+            case Constants.Numbers.Skeleton.UnitWidthFullName:
+                options.UnitDisplay = UnitDisplay.Long;
+                options.CurrencyDisplay = CurrencyDisplay.Name;
+                return;
+            case Constants.Numbers.Skeleton.UnitWidthIsoCode:
+                options.CurrencyDisplay = CurrencyDisplay.Code;
+                return;
+            case Constants.Numbers.Skeleton.UnitWidthHidden:
+                options.UnitHidden = true;
+                return;
+
+            // Decimal separator
+            case Constants.Numbers.Skeleton.DecimalAuto:
+                options.DecimalAlways = false;
+                return;
+            case Constants.Numbers.Skeleton.DecimalAlways:
+                options.DecimalAlways = true;
+                return;
         }
 
-        // Check for string tokens
-        if (token.SequenceEqual(Percent.AsSpan()))
-        {
-            options.IsPercent = true;
-            return;
-        }
-
-        if (token.SequenceEqual(Permille.AsSpan()))
-        {
-            options.IsPermille = true;
-            return;
-        }
-
-        if (token.SequenceEqual(Ordinal.AsSpan()))
-        {
-            options.IsOrdinal = true;
-            return;
-        }
-
-        if (token.SequenceEqual(CompactShort.AsSpan()))
-        {
-            options.Notation = NumberNotation.CompactShort;
-            return;
-        }
-
-        if (token.SequenceEqual(CompactLong.AsSpan()))
-        {
-            options.Notation = NumberNotation.CompactLong;
-            return;
-        }
-
-        if (token.SequenceEqual(Scientific.AsSpan()))
-        {
-            options.Notation = NumberNotation.Scientific;
-            return;
-        }
-
-        if (token.SequenceEqual(Engineering.AsSpan()))
-        {
-            options.Notation = NumberNotation.Engineering;
-            return;
-        }
-
-        if (token.SequenceEqual(SignAlways.AsSpan()))
-        {
-            options.SignDisplay = SignDisplay.Always;
-            return;
-        }
-
-        if (token.SequenceEqual(SignNever.AsSpan()))
-        {
-            options.SignDisplay = SignDisplay.Never;
-            return;
-        }
-
-        if (token.SequenceEqual(SignExceptZero.AsSpan()))
-        {
-            options.SignDisplay = SignDisplay.ExceptZero;
-            return;
-        }
-
-        if (token.SequenceEqual(SignAccounting.AsSpan()))
-        {
-            options.SignDisplay = SignDisplay.Accounting;
-            return;
-        }
-
-        if (token.SequenceEqual(SignAccountingAlways.AsSpan()))
-        {
-            options.SignDisplay = SignDisplay.AccountingAlways;
-            return;
-        }
-
-        if (token.SequenceEqual(SignAccountingExceptZero.AsSpan()))
-        {
-            options.SignDisplay = SignDisplay.AccountingExceptZero;
-            return;
-        }
-
-        if (token.SequenceEqual(GroupOff.AsSpan()))
-        {
-            options.Grouping = GroupingStrategy.Off;
-            return;
-        }
-
-        if (token.SequenceEqual(GroupMin2.AsSpan()))
-        {
-            options.Grouping = GroupingStrategy.Min2;
-            return;
-        }
-
-        if (token.SequenceEqual(GroupAuto.AsSpan()))
-        {
-            options.Grouping = GroupingStrategy.Auto;
-            return;
-        }
-
-        if (token.SequenceEqual(GroupOnAligned.AsSpan()) || token.SequenceEqual(GroupAlways.AsSpan()))
-        {
-            options.Grouping = GroupingStrategy.Always;
-            return;
-        }
-
-        if (token.SequenceEqual(PrecisionInteger.AsSpan()))
-        {
-            SetIntegerPrecision(options);
-            return;
-        }
-
-        if (token.SequenceEqual(UnitWidthShort.AsSpan()))
-        {
-            options.UnitDisplay = UnitDisplay.Short;
-            return;
-        }
-
-        if (token.SequenceEqual(UnitWidthNarrow.AsSpan()))
-        {
-            options.UnitDisplay = UnitDisplay.Narrow;
-            return;
-        }
-
-        if (token.SequenceEqual(UnitWidthFullName.AsSpan()))
-        {
-            options.UnitDisplay = UnitDisplay.Long;
-            options.CurrencyDisplay = CurrencyDisplay.Name;
-            return;
-        }
-
-        if (token.SequenceEqual(UnitWidthIsoCode.AsSpan()))
-        {
-            options.CurrencyDisplay = CurrencyDisplay.Code;
-            return;
-        }
-
-        if (token.SequenceEqual(CurrencySymbol.AsSpan()))
-        {
-            options.CurrencyDisplay = CurrencyDisplay.Symbol;
-            return;
-        }
-
-        if (token.SequenceEqual(CurrencyNarrowSymbol.AsSpan()))
-        {
-            options.CurrencyDisplay = CurrencyDisplay.NarrowSymbol;
-            return;
-        }
-
-        // Integer digits pattern: 000, 0000, etc.
-        if (token.Length > 0 && token[0] == Symbols.RequiredDigit)
-        {
-            var allZeros = true;
-            for (var i = 0; i < token.Length; i++)
-            {
-                if (token[i] != Symbols.RequiredDigit)
-                {
-                    allZeros = false;
-                    break;
-                }
-            }
-
-            if (allZeros)
-            {
-                options.MinimumIntegerDigits = token.Length;
-            }
-        }
+        throw Invalid(token, "unknown token");
     }
 
-    private static void ParseFractionPrecision(ReadOnlySpan<char> token, NumberFormatOptions options)
+    private static void ParseStemWithOption(string token, string stem, string option, NumberFormatOptions options)
     {
-        // Patterns: .00, .##, .0#, .00#, .00*, etc.
-        // A lone "." is the concise form of precision-integer
-        if (token.Length == 1)
+        switch (stem)
         {
-            SetIntegerPrecision(options);
+            case Constants.Numbers.Skeleton.CurrencyStem:
+                if (option.Length != 3 || !IsAsciiLetters(option))
+                {
+                    throw Invalid(token, "the currency must be a 3-letter ISO 4217 code");
+                }
+                options.CurrencyCode = option.ToUpperInvariant();
+                return;
+
+            case Constants.Numbers.Skeleton.MeasureUnitStem:
+            case Constants.Numbers.Skeleton.UnitStem:
+                RequireOption(token, option);
+                options.Unit = option;
+                return;
+
+            case Constants.Numbers.Skeleton.PerMeasureUnitStem:
+                RequireOption(token, option);
+                options.PerUnit = option;
+                return;
+
+            case Constants.Numbers.Skeleton.ScaleStem:
+                if (!DecimalQuantity.TryParse(option, out var scale) || scale.IsSpecial)
+                {
+                    throw Invalid(token, "the scale must be a decimal number");
+                }
+                options.Scale = scale;
+                return;
+
+            case Constants.Numbers.Skeleton.IntegerWidthStem:
+                ParseIntegerWidth(token, option, options);
+                return;
+
+            case Constants.Numbers.Skeleton.PrecisionIncrement:
+                ParseIncrement(token, option, options);
+                return;
+
+            case Constants.Numbers.Skeleton.PrecisionCurrencyStandard:
+            case Constants.Numbers.Skeleton.PrecisionCurrencyCash:
+                if (option != Constants.Numbers.Skeleton.HideIfWhole)
+                {
+                    throw Invalid(token, "unknown option");
+                }
+                options.Precision = new NumberPrecision
+                {
+                    Kind = stem == Constants.Numbers.Skeleton.PrecisionCurrencyCash ? PrecisionKind.CurrencyCash : PrecisionKind.CurrencyStandard,
+                    HideIfWhole = true
+                };
+                return;
+
+            case Constants.Numbers.Skeleton.PrecisionInteger:
+                if (option != Constants.Numbers.Skeleton.HideIfWhole)
+                {
+                    throw Invalid(token, "unknown option");
+                }
+                SetFraction(options, 0, 0);
+                return;
+
+            case Constants.Numbers.Skeleton.NumberingSystemStem:
+                if (option.Length == 0 || !IsAsciiLetters(option))
+                {
+                    throw Invalid(token, "invalid numbering system");
+                }
+                options.NumberingSystem = option.ToLowerInvariant();
+                return;
+
+            case Constants.Numbers.Skeleton.Scientific:
+            case Constants.Numbers.Skeleton.Engineering:
+                options.Notation = stem == Constants.Numbers.Skeleton.Scientific ? NumberNotation.Scientific : NumberNotation.Engineering;
+                foreach (var part in option.Split('/'))
+                {
+                    ParseScientificOption(token, part, options);
+                }
+                return;
+        }
+
+        throw Invalid(token, "unknown token");
+    }
+
+    private static void ParseScientificOption(string token, string part, NumberFormatOptions options)
+    {
+        if (part.Length > 1 && (part[0] == '+' || part[0] == '*') && IsAll(part.AsSpan(1), 'e'))
+        {
+            options.MinExponentDigits = part.Length - 1;
             return;
         }
 
-        var minFraction = 0;
-        var maxFraction = 0;
-        var hasMinimum = false;
-
-        for (var i = 1; i < token.Length; i++)
+        options.ExponentSignDisplay = part switch
         {
-            var c = token[i];
-            if (c == Symbols.RequiredDigit)
+            Constants.Numbers.Skeleton.SignAuto => SignDisplay.Auto,
+            Constants.Numbers.Skeleton.SignAlways => SignDisplay.Always,
+            Constants.Numbers.Skeleton.SignNever => SignDisplay.Never,
+            Constants.Numbers.Skeleton.SignExceptZero => SignDisplay.ExceptZero,
+            Constants.Numbers.Skeleton.SignNegative => SignDisplay.Negative,
+            _ => throw Invalid(token, "unknown scientific option")
+        };
+    }
+
+    private static bool TryParseConciseScientific(string stem, NumberFormatOptions options)
+    {
+        var pos = 1;
+        var engineering = false;
+        if (pos < stem.Length && stem[pos] == 'E')
+        {
+            engineering = true;
+            pos++;
+        }
+
+        var exponentSign = SignDisplay.Auto;
+        if (pos + 1 < stem.Length && stem[pos] == '+')
+        {
+            exponentSign = stem[pos + 1] switch
             {
-                minFraction++;
-                maxFraction++;
-                hasMinimum = true;
+                '!' => SignDisplay.Always,
+                '?' => SignDisplay.ExceptZero,
+                _ => (SignDisplay)(-1)
+            };
+            if (exponentSign == (SignDisplay)(-1))
+            {
+                return false;
             }
-            else if (c == Symbols.OptionalDigit)
+
+            pos += 2;
+        }
+
+        if (pos >= stem.Length || !IsAll(stem.AsSpan(pos), '0'))
+        {
+            return false;
+        }
+
+        options.Notation = engineering ? NumberNotation.Engineering : NumberNotation.Scientific;
+        options.ExponentSignDisplay = exponentSign;
+        options.MinExponentDigits = stem.Length - pos;
+        return true;
+    }
+
+    /// <summary>
+    /// Fraction precision (<c>.00##</c>, <c>.00+</c>, <c>.</c>) or significant digits (<c>@@#</c>, <c>@@+</c>),
+    /// with the <c>/w</c> and <c>/@@@+</c> options.
+    /// </summary>
+    private static void ParsePrecision(string token, string stem, string? optionText, NumberFormatOptions options)
+    {
+        var precision = new NumberPrecision();
+
+        if (stem[0] == '.')
+        {
+            ParseDigitRun(token, stem.AsSpan(1), '0', out var min, out var max);
+            precision.Kind = PrecisionKind.Fraction;
+            precision.MinFraction = min;
+            precision.MaxFraction = max;
+        }
+        else
+        {
+            ParseDigitRun(token, stem.AsSpan(), '@', out var min, out var max);
+            if (min == 0)
             {
-                maxFraction++;
+                throw Invalid(token, "significant digits need at least one '@'");
             }
-            else if (c == Symbols.Wildcard)
+            precision.Kind = PrecisionKind.Significant;
+            precision.MinSignificant = min;
+            precision.MaxSignificant = max;
+        }
+
+        if (optionText != null)
+        {
+            foreach (var option in optionText.Split('/'))
             {
-                // .00* means at least minFraction digits, no maximum
-                maxFraction = 15; // Arbitrary high number
-            }
-            else if (c == Symbols.Plus)
-            {
-                // Trailing zero display, ignore for now
+                if (option == Constants.Numbers.Skeleton.HideIfWhole)
+                {
+                    precision.HideIfWhole = true;
+                }
+                else if (precision.Kind == PrecisionKind.Fraction && option.Length > 0 && option[0] == '@')
+                {
+                    ParseFractionSignificant(token, option, precision);
+                }
+                else
+                {
+                    throw Invalid(token, "unknown precision option");
+                }
             }
         }
 
-        if (hasMinimum || maxFraction > 0)
+        options.Precision = precision;
+    }
+
+    /// <summary>
+    /// <c>@@@+</c> or <c>@@@r</c>: keep at least that many significant digits (relaxed);
+    /// <c>@##</c> or <c>@@@s</c>: keep at most that many (strict).
+    /// </summary>
+    private static void ParseFractionSignificant(string token, string option, NumberPrecision precision)
+    {
+        var body = option;
+        bool? relaxed = null;
+        var last = option[option.Length - 1];
+        if (last == 'r' || last == 's')
         {
-            options.MinimumFractionDigits = minFraction;
-            options.MaximumFractionDigits = maxFraction;
+            relaxed = last == 'r';
+            body = option.Substring(0, option.Length - 1);
+        }
+
+        ParseDigitRun(token, body.AsSpan(), '@', out var min, out var max);
+
+        precision.Kind = PrecisionKind.FractionSignificant;
+        if (relaxed.HasValue)
+        {
+            if (max < 0)
+            {
+                throw Invalid(token, "invalid significant digits option");
+            }
+            precision.Relaxed = relaxed.Value;
+            precision.MinSignificant = min;
+            precision.MaxSignificant = max;
+        }
+        else if (max < 0)
+        {
+            // @@@+ : at least min significant digits
+            precision.Relaxed = true;
+            precision.MinSignificant = min;
+            precision.MaxSignificant = min;
+        }
+        else if (max > min && min == 1)
+        {
+            // @## : at most max significant digits
+            precision.Relaxed = false;
+            precision.MinSignificant = 1;
+            precision.MaxSignificant = max;
+        }
+        else
+        {
+            throw Invalid(token, "use @@@+ (at least) or @## (at most) after the fraction digits");
         }
     }
 
     /// <summary>
-    /// precision-integer: round to the nearest integer, no fraction digits.
+    /// Parses <c>req req … opt opt …</c> with an optional trailing <c>+</c> or <c>*</c> (no maximum).
     /// </summary>
-    private static void SetIntegerPrecision(NumberFormatOptions options)
+    private static void ParseDigitRun(string token, ReadOnlySpan<char> run, char required, out int min, out int max)
     {
-        options.MinimumFractionDigits = 0;
-        options.MaximumFractionDigits = 0;
-    }
+        min = 0;
+        var optional = 0;
+        var unlimited = false;
 
-    private static void ParseSignificantDigitsPrecision(ReadOnlySpan<char> token, NumberFormatOptions options)
-    {
-        // Patterns: @@@, @@#, @##, etc.
-        var minSigDigits = 0;
-        var maxSigDigits = 0;
-
-        for (var i = 0; i < token.Length; i++)
+        for (var i = 0; i < run.Length; i++)
         {
-            var c = token[i];
-            if (c == Symbols.SignificantDigit)
+            var c = run[i];
+            if (c == required && optional == 0)
             {
-                minSigDigits++;
-                maxSigDigits++;
+                min++;
             }
-            else if (c == Symbols.OptionalDigit)
+            else if (c == '#')
             {
-                maxSigDigits++;
+                optional++;
             }
-        }
-
-        if (minSigDigits > 0 || maxSigDigits > 0)
-        {
-            options.MinimumSignificantDigits = minSigDigits;
-            options.MaximumSignificantDigits = maxSigDigits;
-        }
-    }
-
-    private static void ParseIntegerWidth(ReadOnlySpan<char> option, NumberFormatOptions options)
-    {
-        // Format: *000 or just 000
-        var start = 0;
-        if (option.Length > 0 && option[0] == Symbols.Wildcard)
-        {
-            start = 1;
-        }
-
-        var minDigits = 0;
-        for (var i = start; i < option.Length; i++)
-        {
-            if (option[i] == Symbols.RequiredDigit)
+            else if ((c == '+' || c == '*') && i == run.Length - 1 && optional == 0)
             {
-                minDigits++;
+                unlimited = true;
             }
             else
             {
-                break;
+                throw Invalid(token, "invalid precision");
             }
         }
 
-        if (minDigits > 0)
+        max = unlimited ? -1 : min + optional;
+    }
+
+    /// <summary>
+    /// <c>+000</c> (or <c>*000</c>): at least 3 integer digits; <c>##0</c>: 1 to 3 digits, larger ones truncated.
+    /// </summary>
+    private static void ParseIntegerWidth(string token, string option, NumberFormatOptions options)
+    {
+        var span = option.AsSpan();
+        var unlimited = false;
+        if (span.Length > 0 && (span[0] == '+' || span[0] == '*'))
         {
-            options.MinimumIntegerDigits = minDigits;
+            unlimited = true;
+            span = span.Slice(1);
         }
+
+        var optional = 0;
+        var required = 0;
+        foreach (var c in span)
+        {
+            if (c == '#' && required == 0 && !unlimited)
+            {
+                optional++;
+            }
+            else if (c == '0')
+            {
+                required++;
+            }
+            else
+            {
+                throw Invalid(token, "invalid integer width");
+            }
+        }
+
+        if (!unlimited && optional + required == 0)
+        {
+            throw Invalid(token, "invalid integer width");
+        }
+
+        options.MinimumIntegerDigits = required;
+        options.MaximumIntegerDigits = unlimited ? -1 : optional + required;
+    }
+
+    private static void ParseIncrement(string token, string option, NumberFormatOptions options)
+    {
+        if (!DecimalQuantity.TryParse(option, out var increment) || increment.IsSpecial || increment.IsZero ||
+            increment.IsNegative || option.IndexOfAny(new[] { 'e', 'E' }) >= 0)
+        {
+            throw Invalid(token, "the increment must be a positive decimal number");
+        }
+
+        var dot = option.IndexOf('.');
+        options.Precision = new NumberPrecision
+        {
+            Kind = PrecisionKind.Increment,
+            Increment = increment,
+            MinFraction = dot < 0 ? 0 : option.Length - dot - 1
+        };
+    }
+
+    private static void SetFraction(NumberFormatOptions options, int min, int max)
+    {
+        options.Precision = new NumberPrecision { Kind = PrecisionKind.Fraction, MinFraction = min, MaxFraction = max };
+    }
+
+    private static void RequireOption(string token, string option)
+    {
+        if (option.Length == 0)
+        {
+            throw Invalid(token, "missing option");
+        }
+    }
+
+    private static bool IsAll(ReadOnlySpan<char> text, char c)
+    {
+        foreach (var ch in text)
+        {
+            if (ch != c)
+            {
+                return false;
+            }
+        }
+        return text.Length > 0;
+    }
+
+    private static bool IsAll(string text, char c) => IsAll(text.AsSpan(), c);
+
+    private static bool IsAsciiLetters(string text)
+    {
+        foreach (var c in text)
+        {
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static MessageFormatterException Invalid(string token, string reason)
+    {
+        return new MessageFormatterException($"Invalid number skeleton token '{token}': {reason}.");
     }
 }

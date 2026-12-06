@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using Rh.MessageFormat.Pools;
 
 namespace Rh.MessageFormat.Ast.Elements;
 
@@ -51,98 +50,14 @@ internal sealed class PluralCase
     }
 
     /// <summary>
-    /// Formats the case content with # replaced by the actual number.
+    /// Formats the case content. A <c>#</c> in the content is formatted as <paramref name="number"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Format(ref FormatterContext ctx, StringBuilder output, double number)
     {
-        // First format the content
-        var contentSb = StringBuilderPool.Get();
-        try
-        {
-            _content.Format(ref ctx, contentSb);
-
-            // Replace # with the actual number
-            ReplaceNumberLiteral(contentSb, number, output);
-        }
-        finally
-        {
-            StringBuilderPool.Return(contentSb);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void ReplaceNumberLiteral(StringBuilder source, double number, StringBuilder output)
-    {
-        const char Pound = '#';
-        const char OpenBrace = '{';
-        const char CloseBrace = '}';
-        const char EscapeChar = '\'';
-
-        var braceBalance = 0;
-        var insideEscapeSequence = false;
-
-        for (int i = 0; i < source.Length; i++)
-        {
-            var c = source[i];
-
-            if (c == EscapeChar)
-            {
-                output.Append(EscapeChar);
-
-                if (i == source.Length - 1)
-                {
-                    if (insideEscapeSequence)
-                        insideEscapeSequence = false;
-                    continue;
-                }
-
-                var nextChar = source[i + 1];
-                if (nextChar == EscapeChar)
-                {
-                    output.Append(EscapeChar);
-                    i++;
-                    continue;
-                }
-
-                if (insideEscapeSequence)
-                {
-                    insideEscapeSequence = false;
-                    continue;
-                }
-
-                if (nextChar == '{' || nextChar == '}' || nextChar == '#')
-                {
-                    output.Append(nextChar);
-                    insideEscapeSequence = true;
-                    i++;
-                    continue;
-                }
-
-                continue;
-            }
-
-            if (insideEscapeSequence)
-            {
-                output.Append(c);
-                continue;
-            }
-
-            if (c == OpenBrace)
-            {
-                braceBalance++;
-            }
-            else if (c == CloseBrace)
-            {
-                braceBalance--;
-            }
-            else if (c == Pound && braceBalance == 0)
-            {
-                output.Append(number);
-                continue;
-            }
-
-            output.Append(c);
-        }
+        var outer = ctx.PluralNumber;
+        ctx.PluralNumber = number;
+        _content.Format(ref ctx, output);
+        ctx.PluralNumber = outer;
     }
 }

@@ -1,86 +1,138 @@
-using System.Runtime.CompilerServices;
+using System;
+using Rh.MessageFormat.Exceptions;
 using static Rh.MessageFormat.Constants;
 using static Rh.MessageFormat.Constants.Parser;
 
 namespace Rh.MessageFormat.Ast.Parser;
 
 /// <summary>
-/// Utility methods for parsing.
+/// Identifiers, argument types and the parser state.
 /// </summary>
 internal sealed partial class MessageParser
 {
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void SkipWhitespace(string text, ref int pos, ref int line, ref int column)
+    private static string ParseIdentifier(State s)
     {
-        while (pos < text.Length && char.IsWhiteSpace(text[pos]))
+        var start = s.Pos;
+        while (!s.AtEnd)
         {
-            if (text[pos] == Chars.Newline)
+            var c = s.Current;
+            if (char.IsLetterOrDigit(c) || c == Chars.Underscore || c == Chars.Dash)
             {
-                line++;
-                column = 1;
+                s.Advance();
             }
             else
             {
-                column++;
+                break;
             }
-            pos++;
         }
+
+        return s.Text.Substring(start, s.Pos - start);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string ParseIdentifier(string text, ref int pos, ref int column)
+    /// <summary>
+    /// Maps a built-in argument type to its canonical name, ignoring case as ICU does.
+    /// Returns null for custom formatter names.
+    /// </summary>
+    private static string? ResolveType(string type)
     {
-        var start = pos;
-        while (pos < text.Length && (char.IsLetterOrDigit(text[pos]) || text[pos] == Chars.Underscore || text[pos] == Chars.Dash))
+        foreach (var known in KnownTypes)
         {
-            pos++;
-            column++;
+            if (string.Equals(type, known, StringComparison.OrdinalIgnoreCase))
+            {
+                return known;
+            }
         }
-        return text.Substring(start, pos - start);
+
+        return null;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string ParseKey(string text, ref int pos, ref int column)
+    private static readonly string[] KnownTypes =
     {
-        var start = pos;
+        Formatters.Number, Formatters.Date, Formatters.Time, Formatters.DateTime, Formatters.DateRange,
+        Formatters.Plural, Formatters.Select, Formatters.SelectOrdinal, Formatters.List,
+        Formatters.RelativeTime, Formatters.Duration, Formatters.NumberRange, Formatters.Spellout
+    };
 
-        // Keys can be: identifiers, =N (exact match)
-        if (pos < text.Length && text[pos] == Chars.EqualsSign)
-        {
-            pos++;
-            column++;
-
-            // Parse number after =
-            while (pos < text.Length && (char.IsDigit(text[pos]) || text[pos] == Chars.Dot || text[pos] == Chars.Dash))
-            {
-                pos++;
-                column++;
-            }
-        }
-        else
-        {
-            // Regular identifier
-            while (pos < text.Length && (char.IsLetterOrDigit(text[pos]) || text[pos] == Chars.Underscore || text[pos] == Chars.Dash))
-            {
-                pos++;
-                column++;
-            }
-        }
-
-        return text.Substring(start, pos - start);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static string InternKey(string key)
     {
         var commonKeys = Plurals.CommonKeys;
-        for (int i = 0; i < commonKeys.Length; i++)
+        for (var i = 0; i < commonKeys.Length; i++)
         {
             if (key == commonKeys[i])
             {
                 return commonKeys[i];
             }
         }
+
         return key;
+    }
+
+    /// <summary>
+    /// Mutable cursor over the pattern for one parse call.
+    /// </summary>
+    private sealed class State
+    {
+        public readonly string Text;
+        public readonly bool IgnoreTag;
+        public int Pos;
+        public int Line = 1;
+        private int _lineStart;
+
+        public State(string text, bool ignoreTag)
+        {
+            Text = text;
+            IgnoreTag = ignoreTag;
+        }
+
+        public bool AtEnd => Pos >= Text.Length;
+
+        public char Current => Text[Pos];
+
+        public int Column => Pos - _lineStart + 1;
+
+        public char Peek(int offset)
+        {
+            var index = Pos + offset;
+            return index < Text.Length ? Text[index] : '\0';
+        }
+
+        public void Advance()
+        {
+            if (Text[Pos] == Chars.Newline)
+            {
+                Line++;
+                _lineStart = Pos + 1;
+            }
+
+            Pos++;
+        }
+
+        public void Advance(int count)
+        {
+            for (var i = 0; i < count && Pos < Text.Length; i++)
+            {
+                Advance();
+            }
+        }
+
+        public void SkipWhitespace()
+        {
+            while (Pos < Text.Length && char.IsWhiteSpace(Text[Pos]))
+            {
+                Advance();
+            }
+        }
+
+        public bool StartsWithIgnoreCase(string value)
+        {
+            return Text.AsSpan(Pos).StartsWith(value.AsSpan(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        public MessageFormatterException Error(string message) => ErrorAt(message, Line, Column);
+
+        public MessageFormatterException ErrorAt(string message, int line, int column)
+        {
+            return new MessageFormatterException($"{message} at line {line}, column {column}");
+        }
     }
 }

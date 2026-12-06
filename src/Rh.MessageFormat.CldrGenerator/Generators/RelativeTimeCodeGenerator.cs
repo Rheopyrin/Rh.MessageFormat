@@ -62,13 +62,17 @@ public class RelativeTimeCodeGenerator
             var normalizedLocale = LocaleFilter.Normalize(localeName);
 
             if (!LocaleFilter.IsSupported(normalizedLocale))
+            {
                 continue;
+            }
 
             try
             {
                 var data = await CollectRelativeTimeDataAsync(localeDir, ct);
                 if (data == null || data.Count == 0)
+                {
                     continue;
+                }
 
                 var className = GetClassName(normalizedLocale);
                 var code = GenerateRelativeTimeClass(normalizedLocale, className, data);
@@ -93,7 +97,9 @@ public class RelativeTimeCodeGenerator
     private IEnumerable<string> GetSupportedLocaleDirectories(string basePath)
     {
         if (!Directory.Exists(basePath))
+        {
             return Enumerable.Empty<string>();
+        }
 
         return Directory.GetDirectories(basePath)
             .Where(d =>
@@ -109,14 +115,18 @@ public class RelativeTimeCodeGenerator
     {
         var dateFieldsPath = Path.Combine(localeDir, _config.Paths.DateFieldsFile);
         if (!File.Exists(dateFieldsPath))
+        {
             return null;
+        }
 
         var json = await File.ReadAllTextAsync(dateFieldsPath, ct);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
         if (!root.TryGetProperty("main", out var main))
+        {
             return null;
+        }
 
         var result = new Dictionary<string, LocaleRelativeTimeData>();
 
@@ -141,7 +151,9 @@ public class RelativeTimeCodeGenerator
                 var fieldName = width == "long" ? baseField : $"{baseField}-{width}";
 
                 if (!fields.TryGetProperty(fieldName, out var fieldElement))
+                {
                     continue;
+                }
 
                 var key = $"{baseField}:{width}";
                 var data = new LocaleRelativeTimeData
@@ -152,7 +164,7 @@ public class RelativeTimeCodeGenerator
                 };
 
                 // Collect relative types (-1, 0, 1)
-                foreach (var offset in new[] { -1, 0, 1 })
+                foreach (var offset in new[] { -2, -1, 0, 1, 2 })
                 {
                     var propName = $"relative-type-{offset}";
                     var value = GetStringProperty(fieldElement, propName);

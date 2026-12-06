@@ -41,11 +41,15 @@ public static class RbnfRulesReader
         {
             var rulesFile = rulesFileElement.GetString();
             if (string.IsNullOrEmpty(rulesFile))
+            {
                 return null;
+            }
 
             var rulesPath = Path.Combine(Path.GetDirectoryName(jsonFile)!, rulesFile);
             if (!File.Exists(rulesPath))
+            {
                 return null;
+            }
 
             return ParseRulesText(await File.ReadAllTextAsync(rulesPath, ct));
         }
@@ -71,7 +75,9 @@ public static class RbnfRulesReader
         {
             var line = rawLine.TrimEnd('\r');
             if (line.Length == 0)
+            {
                 continue;
+            }
 
             // Rule set header: "%name:" or "%%name:"
             if (line[0] == '%' && line[^1] == ':' && line.IndexOf(' ') < 0)
@@ -85,7 +91,9 @@ public static class RbnfRulesReader
             // Rule: "descriptor: rule text;"
             var separator = line.IndexOf(": ", StringComparison.Ordinal);
             if (current == null || separator <= 0)
+            {
                 continue;
+            }
 
             var key = line.Substring(0, separator);
             var value = line.Substring(separator + 2);
@@ -106,13 +114,17 @@ public static class RbnfRulesReader
         {
             // Skip metadata properties
             if (property.Name.StartsWith('_') || property.Value.ValueKind != JsonValueKind.Array)
+            {
                 continue;
+            }
 
             var rules = new List<(string Key, string Value)>();
             foreach (var ruleArray in property.Value.EnumerateArray())
             {
                 if (ruleArray.ValueKind != JsonValueKind.Array || ruleArray.GetArrayLength() < 2)
+                {
                     continue;
+                }
 
                 var key = ruleArray[0].GetString();
                 var value = ruleArray[1].GetString();

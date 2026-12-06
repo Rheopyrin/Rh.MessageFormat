@@ -84,7 +84,9 @@ internal static class LocaleHelper
         var span = locale.AsSpan();
         var dashIndex = span.IndexOf('-');
         if (dashIndex < 0)
+        {
             dashIndex = span.IndexOf('_');
+        }
 
         if (dashIndex > 0)
         {
@@ -103,7 +105,9 @@ internal static class LocaleHelper
     {
         var dashIndex = locale.IndexOf('-');
         if (dashIndex < 0)
+        {
             dashIndex = locale.IndexOf('_');
+        }
 
         if (dashIndex > 0 && dashIndex < locale.Length - 1)
         {
@@ -123,10 +127,14 @@ internal static class LocaleHelper
         var span = locale.AsSpan();
         var dashIndex = span.IndexOf('-');
         if (dashIndex < 0)
+        {
             dashIndex = span.IndexOf('_');
+        }
 
         if (dashIndex <= 0 || dashIndex >= locale.Length - 1)
+        {
             return string.Empty;
+        }
 
         var regionStart = dashIndex + 1;
         var regionLength = locale.Length - regionStart;

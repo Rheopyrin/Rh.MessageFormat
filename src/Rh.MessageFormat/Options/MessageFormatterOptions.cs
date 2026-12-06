@@ -15,8 +15,9 @@ public sealed class MessageFormatterOptions : IMessageFormatterOptions
     private static readonly MessageFormatterOptions _default = new();
 
     /// <summary>
-    /// Gets the default options instance (singleton).
-    /// Do not modify this instance; create a new <see cref="MessageFormatterOptions"/> for custom configuration.
+    /// Gets the shared default options instance, used by formatters created without options.
+    /// It can be changed to configure all such formatters. A <see cref="MessageFormatter"/> copies
+    /// the options when it is created, so changes affect only formatters created afterwards.
     /// </summary>
     public static MessageFormatterOptions Default => _default;
 
@@ -56,4 +57,7 @@ public sealed class MessageFormatterOptions : IMessageFormatterOptions
 
     /// <inheritdoc />
     public bool IgnoreTag { get; set; }
+
+    /// <inheritdoc />
+    public int MaxNestingDepth { get; set; } = Constants.Parser.DefaultMaxNestingDepth;
 }

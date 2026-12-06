@@ -12,7 +12,9 @@ public class NumberOperand : IRightOperand
     public override bool Equals(object? obj)
     {
         if (obj is NumberOperand n)
+        {
             return n.Number == Number;
+        }
 
         return this == obj;
     }

@@ -117,12 +117,12 @@ public sealed class DurationUnitFormat
 
     private static readonly Dictionary<string, string> DefaultFormatUnits = new()
     {
-        [Units.YEAR] = "{value, plural, one {year} other {years}}",
-        [Units.MONTH] = "{value, plural, one {month} other {months}}",
-        [Units.DAY] = "{value, plural, one {day} other {days}}",
-        [Units.HOUR] = "{value, plural, one {hour} other {hours}}",
-        [Units.MINUTE] = "{value, plural, one {minute} other {minutes}}",
-        [Units.SECOND] = "{value, plural, one {second} other {seconds}}"
+        [Units.YEAR] = Constants.Duration.UnitFormat.YearMessage,
+        [Units.MONTH] = Constants.Duration.UnitFormat.MonthMessage,
+        [Units.DAY] = Constants.Duration.UnitFormat.DayMessage,
+        [Units.HOUR] = Constants.Duration.UnitFormat.HourMessage,
+        [Units.MINUTE] = Constants.Duration.UnitFormat.MinuteMessage,
+        [Units.SECOND] = Constants.Duration.UnitFormat.SecondMessage
     };
 
     private readonly string _locale;
@@ -152,9 +152,9 @@ public sealed class DurationUnitFormat
         _culture = GetCultureInfo(locale);
         _style = options.Style ?? Styles.LONG;
         _isTimer = _style == Styles.TIMER;
-        _format = options.Format ?? (_isTimer ? "{minutes}:{seconds}" : "{seconds}");
+        _format = options.Format ?? (_isTimer ? Constants.Duration.UnitFormat.DefaultTimerFormat : Constants.Duration.UnitFormat.DefaultFormat);
         _formatUnits = options.FormatUnits ?? new Dictionary<string, string>(DefaultFormatUnits);
-        _formatDuration = options.FormatDuration ?? "{value} {unit}";
+        _formatDuration = options.FormatDuration ?? Constants.Duration.UnitFormat.DefaultDurationFormat;
         _shouldRound = options.Round;
 
         // Create a MessageFormatter for CUSTOM style ICU message processing
@@ -175,7 +175,7 @@ public sealed class DurationUnitFormat
     /// <returns>The formatted duration string.</returns>
     public string Format(double value)
     {
-        return string.Join("", FormatToParts(value).Select(p => p.Value));
+        return string.Concat(FormatToParts(value).Select(p => p.Value));
     }
 
     /// <summary>
@@ -185,6 +185,18 @@ public sealed class DurationUnitFormat
     /// <returns>An array of duration format parts.</returns>
     public DurationFormatPart[] FormatToParts(double value)
     {
+        // A negative duration is formatted as its absolute value with the sign on the first unit ("-1:30:00")
+        if (value < 0)
+        {
+            var parts = FormatToParts(-value);
+            var first = Array.FindIndex(parts, p => p.Type != DurationFormatPartType.Literal);
+            if (first >= 0)
+            {
+                parts[first] = new DurationFormatPart(parts[first].Type, _culture.NumberFormat.NegativeSign + parts[first].Value);
+            }
+            return parts;
+        }
+
         // Extract which units are used in the format template
         var usedUnits = GetUsedUnits(_format);
 
@@ -251,15 +263,15 @@ public sealed class DurationUnitFormat
     private static string NormalizeUnitFromPlaceholder(string placeholder)
     {
         // Remove braces and normalize singular/plural
-        var inner = placeholder.Trim('{', '}').ToLowerInvariant();
+        var inner = placeholder.Trim(Constants.Parser.Chars.OpenBrace, Constants.Parser.Chars.CloseBrace).ToLowerInvariant();
         return inner switch
         {
-            "second" or "seconds" => Units.SECOND,
-            "minute" or "minutes" => Units.MINUTE,
-            "hour" or "hours" => Units.HOUR,
-            "day" or "days" => Units.DAY,
-            "month" or "months" => Units.MONTH,
-            "year" or "years" => Units.YEAR,
+            Units.SECOND or Constants.Duration.PluralNames.Seconds => Units.SECOND,
+            Units.MINUTE or Constants.Duration.PluralNames.Minutes => Units.MINUTE,
+            Units.HOUR or Constants.Duration.PluralNames.Hours => Units.HOUR,
+            Units.DAY or Constants.Duration.PluralNames.Days => Units.DAY,
+            Units.MONTH or Constants.Duration.PluralNames.Months => Units.MONTH,
+            Units.YEAR or Constants.Duration.PluralNames.Years => Units.YEAR,
             _ => inner
         };
     }
@@ -326,11 +338,11 @@ public sealed class DurationUnitFormat
 
         foreach (var part in parts)
         {
-            if (part == "{value}")
+            if (part == Constants.Duration.UnitFormat.ValuePlaceholder)
             {
                 result.Add(new DurationFormatPart(unit, FormatValue(number)));
             }
-            else if (part == "{unit}")
+            else if (part == Constants.Duration.UnitFormat.UnitPlaceholder)
             {
                 var unitText = FormatUnitName(unit, number);
                 result.Add(new DurationFormatPart(DurationFormatPartType.Unit, unitText));
@@ -346,26 +358,13 @@ public sealed class DurationUnitFormat
 
     private DurationFormatPart[] FormatWithUnitDisplay(string unit, long number)
     {
-        // Map our units to .NET unit format names
-        var dotNetUnit = unit switch
-        {
-            Units.YEAR => "year",
-            Units.MONTH => "month",
-            Units.DAY => "day",
-            Units.HOUR => "hour",
-            Units.MINUTE => "minute",
-            Units.SECOND => "second",
-            _ => unit
-        };
-
-        // Get the appropriate unit name based on style
-        var unitName = GetLocalizedUnitName(dotNetUnit, number, _style);
+        var unitName = GetLocalizedUnitName(unit, number, _style);
 
         var result = new List<DurationFormatPart>();
 
         // Format: "value unit" (e.g., "1 hour", "2 hours")
         result.Add(new DurationFormatPart(unit, number.ToString(_culture)));
-        result.Add(new DurationFormatPart(DurationFormatPartType.Literal, " "));
+        result.Add(new DurationFormatPart(DurationFormatPartType.Literal, Constants.Common.Space));
         result.Add(new DurationFormatPart(DurationFormatPartType.Unit, unitName));
 
         return result.ToArray();
@@ -380,32 +379,32 @@ public sealed class DurationUnitFormat
         {
             Styles.NARROW => unit switch
             {
-                "year" => "y",
-                "month" => "m",
-                "day" => "d",
-                "hour" => "h",
-                "minute" => "m",
-                "second" => "s",
+                Units.YEAR => Constants.Duration.EnglishUnitNames.NarrowYear,
+                Units.MONTH => Constants.Duration.EnglishUnitNames.NarrowMonth,
+                Units.DAY => Constants.Duration.EnglishUnitNames.NarrowDay,
+                Units.HOUR => Constants.Duration.EnglishUnitNames.NarrowHour,
+                Units.MINUTE => Constants.Duration.EnglishUnitNames.NarrowMinute,
+                Units.SECOND => Constants.Duration.EnglishUnitNames.NarrowSecond,
                 _ => unit
             },
             Styles.SHORT => unit switch
             {
-                "year" => isPlural ? "yrs" : "yr",
-                "month" => isPlural ? "mos" : "mo",
-                "day" => isPlural ? "days" : "day",
-                "hour" => isPlural ? "hrs" : "hr",
-                "minute" => isPlural ? "mins" : "min",
-                "second" => isPlural ? "secs" : "sec",
+                Units.YEAR => isPlural ? Constants.Duration.EnglishUnitNames.ShortYears : Constants.Duration.EnglishUnitNames.ShortYear,
+                Units.MONTH => isPlural ? Constants.Duration.EnglishUnitNames.ShortMonths : Constants.Duration.EnglishUnitNames.ShortMonth,
+                Units.DAY => isPlural ? Constants.Duration.PluralNames.Days : Units.DAY,
+                Units.HOUR => isPlural ? Constants.Duration.EnglishUnitNames.ShortHours : Constants.Duration.EnglishUnitNames.ShortHour,
+                Units.MINUTE => isPlural ? Constants.Duration.EnglishUnitNames.ShortMinutes : Constants.Duration.EnglishUnitNames.ShortMinute,
+                Units.SECOND => isPlural ? Constants.Duration.EnglishUnitNames.ShortSeconds : Constants.Duration.EnglishUnitNames.ShortSecond,
                 _ => unit
             },
             _ => unit switch // LONG
             {
-                "year" => isPlural ? "years" : "year",
-                "month" => isPlural ? "months" : "month",
-                "day" => isPlural ? "days" : "day",
-                "hour" => isPlural ? "hours" : "hour",
-                "minute" => isPlural ? "minutes" : "minute",
-                "second" => isPlural ? "seconds" : "second",
+                Units.YEAR => isPlural ? Constants.Duration.PluralNames.Years : Units.YEAR,
+                Units.MONTH => isPlural ? Constants.Duration.PluralNames.Months : Units.MONTH,
+                Units.DAY => isPlural ? Constants.Duration.PluralNames.Days : Units.DAY,
+                Units.HOUR => isPlural ? Constants.Duration.PluralNames.Hours : Units.HOUR,
+                Units.MINUTE => isPlural ? Constants.Duration.PluralNames.Minutes : Units.MINUTE,
+                Units.SECOND => isPlural ? Constants.Duration.PluralNames.Seconds : Units.SECOND,
                 _ => unit
             }
         };
@@ -420,7 +419,7 @@ public sealed class DurationUnitFormat
             {
                 try
                 {
-                    return _messageFormatter.FormatMessage(messagePattern, new Dictionary<string, object?> { ["value"] = number });
+                    return _messageFormatter.FormatMessage(messagePattern, new Dictionary<string, object?> { [Constants.Duration.UnitFormat.ValueArgument] = number });
                 }
                 catch
                 {
@@ -430,12 +429,13 @@ public sealed class DurationUnitFormat
         }
 
         // Fallback to default plural
-        return number == 1 ? unit : unit + "s";
+        return number == 1 ? unit : unit + Constants.Duration.FallbackPatterns.PluralSuffix;
     }
 
     private string FormatValue(long number)
     {
-        return _isTimer ? number.ToString().PadLeft(2, '0') : number.ToString();
+        var text = number.ToString(CultureInfo.InvariantCulture);
+        return _isTimer ? text.PadLeft(Constants.Duration.UnitFormat.TimerDigits, Constants.Numbers.Symbols.RequiredDigit) : text;
     }
 
     private DurationFormatPart[] TrimOutput(List<DurationFormatPart> result, HashSet<string> usedUnits)
@@ -471,13 +471,13 @@ public sealed class DurationUnitFormat
             if (firstValueIndex >= 0)
             {
                 var first = rightTrimmed[firstValueIndex];
-                if (first.Value.StartsWith("0") && first.Value.Length > 1)
+                if (first.Value[0] == Constants.Numbers.Symbols.RequiredDigit && first.Value.Length > 1)
                 {
-                    var trimmed = first.Value.TrimStart('0');
+                    var trimmed = first.Value.TrimStart(Constants.Numbers.Symbols.RequiredDigit);
                     // Preserve at least one character (e.g., "00" -> "0", not "")
                     if (string.IsNullOrEmpty(trimmed))
                     {
-                        trimmed = "0";
+                        trimmed = Constants.Numbers.Symbols.RequiredDigit.ToString();
                     }
                     rightTrimmed[firstValueIndex] = new DurationFormatPart(first.Type, trimmed);
                 }
@@ -496,7 +496,11 @@ public sealed class DurationUnitFormat
         {
             if (part.Type == DurationFormatPartType.Literal && string.IsNullOrWhiteSpace(part.Value))
             {
-                if (previousEmpty) continue;
+                if (previousEmpty)
+                {
+                    continue;
+                }
+
                 previousEmpty = true;
                 result.Add(part);
             }
@@ -529,17 +533,23 @@ public sealed class DurationUnitFormat
 
         foreach (var c in pattern)
         {
-            if (c == '{')
+            if (c == Constants.Parser.Chars.OpenBrace)
             {
                 braceDepth++;
-                if (braceDepth > 1) inBrace = true; // Inside a plural branch
+                if (braceDepth > 1)
+                {
+                    inBrace = true; // Inside a plural branch
+                }
             }
-            else if (c == '}')
+            else if (c == Constants.Parser.Chars.CloseBrace)
             {
                 braceDepth--;
-                if (braceDepth <= 1) inBrace = false;
+                if (braceDepth <= 1)
+                {
+                    inBrace = false;
+                }
             }
-            else if (c == '#' && inBrace)
+            else if (c == Constants.Parser.Chars.Hash && inBrace)
             {
                 return true; // Found # in a plural branch
             }
@@ -552,7 +562,7 @@ public sealed class DurationUnitFormat
     {
         try
         {
-            return CultureInfo.GetCultureInfo(locale.Replace('_', '-'));
+            return CultureInfo.GetCultureInfo(locale.Replace(Constants.Common.UnderscoreChar, Constants.Common.DashChar));
         }
         catch
         {

@@ -86,7 +86,10 @@ internal sealed class DateElement : MessageElement
     public override void Format(ref FormatterContext ctx, StringBuilder output)
     {
         var value = ctx.GetValue(_variable);
-        if (value == null) return;
+        if (value == null)
+        {
+            return;
+        }
 
         var date = ConvertToDateTime(value);
         var formatted = FormatDate(date, ref ctx);

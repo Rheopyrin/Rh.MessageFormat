@@ -1,3 +1,4 @@
+using Rh.MessageFormat.Exceptions;
 using System;
 using System.Collections.Generic;
 using Rh.MessageFormat.Tests.Mocks;
@@ -497,7 +498,7 @@ public class TagHandlerTests
     }
 
     [Fact]
-    public void Tag_HandlerThrowsException_Propagates()
+    public void Tag_HandlerThrowsException_IsWrapped()
     {
         var options = TestOptions.WithEnglish();
         options.TagHandlers["throws"] = content =>
@@ -505,8 +506,9 @@ public class TagHandlerTests
         var formatter = new MessageFormatter("en", options);
         var args = new Dictionary<string, object?>();
 
-        Assert.Throws<InvalidOperationException>(() =>
+        var ex = Assert.Throws<MessageFormatterException>(() =>
             formatter.FormatMessage("<throws>text</throws>", args));
+        Assert.IsType<InvalidOperationException>(ex.InnerException);
     }
 
     [Fact]

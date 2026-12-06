@@ -18,7 +18,10 @@ public partial class LocaleDataCollector
             var gregorianPath = Path.Combine(localeDir, _config.Paths.DatePatternsFile);
 
             using var doc = await ReadJsonFileOptionalAsync(gregorianPath, ct);
-            if (doc == null) continue;
+            if (doc == null)
+            {
+                continue;
+            }
 
             var localeData = GetOrCreateLocaleData(locales, normalizedLocale);
 
@@ -43,10 +46,14 @@ public partial class LocaleDataCollector
                         localeData.Quarters = new LocaleQuarterData();
 
                         if (quarters.TryGetProperty("format", out var format))
+                        {
                             localeData.Quarters.Format = ExtractQuarterFormats(format);
+                        }
 
                         if (quarters.TryGetProperty("stand-alone", out var standAlone))
+                        {
                             localeData.Quarters.StandAlone = ExtractQuarterFormats(standAlone);
+                        }
                     }
                 }
             }
@@ -67,7 +74,10 @@ public partial class LocaleDataCollector
             for (var i = 1; i <= 12; i++)
             {
                 if (!widthElement.TryGetProperty(i.ToString(), out var name) || string.IsNullOrEmpty(name.GetString()))
+                {
                     return null;
+                }
+
                 result[i - 1] = name.GetString()!;
             }
             return result;
@@ -117,9 +127,13 @@ public partial class LocaleDataCollector
         for (int i = 1; i <= 4; i++)
         {
             if (element.TryGetProperty(i.ToString(), out var q))
+            {
                 result[i - 1] = q.GetString() ?? $"Q{i}";
+            }
             else
+            {
                 result[i - 1] = $"Q{i}";
+            }
         }
         return result;
     }

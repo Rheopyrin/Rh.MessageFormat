@@ -117,7 +117,9 @@ public static class VariableFlattener
     private static Dictionary<string, object?> ObjectToDictionaryInternal(object? obj, bool recursive)
     {
         if (obj == null)
+        {
             return new Dictionary<string, object?>(StringComparer.Ordinal);
+        }
 
         // If it's already a dictionary, convert it (recursively if needed)
         if (obj is IReadOnlyDictionary<string, object?> readOnlyDict)
@@ -154,7 +156,9 @@ public static class VariableFlattener
             foreach (DictionaryEntry entry in nonGenericDict)
             {
                 if (entry.Key is string stringKey)
+                {
                     result[stringKey] = recursive ? ConvertValueIfNeeded(entry.Value) : entry.Value;
+                }
             }
             return result;
         }
@@ -195,7 +199,9 @@ public static class VariableFlattener
     private static object? ConvertValueIfNeeded(object? value)
     {
         if (value == null)
+        {
             return null;
+        }
 
         var type = value.GetType();
 
@@ -294,7 +300,9 @@ public static class VariableFlattener
         dict = null;
 
         if (value == null)
+        {
             return false;
+        }
 
         // Check for IReadOnlyDictionary<string, object?>
         if (value is IReadOnlyDictionary<string, object?> readOnlyDict)

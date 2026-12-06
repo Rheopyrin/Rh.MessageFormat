@@ -46,6 +46,16 @@ public readonly struct CurrencyData
     public readonly string DisplayNameOther;
 
     /// <summary>
+    /// The currency name for CLDR plural category "zero" (used in some languages like Arabic, Latvian).
+    /// </summary>
+    public readonly string? DisplayNameZero;
+
+    /// <summary>
+    /// The currency name for CLDR plural category "two" (used in some languages like Arabic, Slovenian, Irish).
+    /// </summary>
+    public readonly string? DisplayNameTwo;
+
+    /// <summary>
     /// Creates a new CurrencyData instance.
     /// </summary>
     public CurrencyData(string code, string symbol, string narrowSymbol,
@@ -60,5 +70,19 @@ public readonly struct CurrencyData
         DisplayNameFew = displayNameFew;
         DisplayNameMany = displayNameMany;
         DisplayNameOther = displayNameOther;
+        DisplayNameZero = null;
+        DisplayNameTwo = null;
+    }
+
+    /// <summary>
+    /// Creates a new CurrencyData instance with the names of every CLDR plural category.
+    /// </summary>
+    public CurrencyData(string code, string symbol, string narrowSymbol,
+        string displayName, string? displayNameZero, string displayNameOne, string? displayNameTwo,
+        string? displayNameFew, string? displayNameMany, string displayNameOther)
+        : this(code, symbol, narrowSymbol, displayName, displayNameOne, displayNameFew, displayNameMany, displayNameOther)
+    {
+        DisplayNameZero = displayNameZero;
+        DisplayNameTwo = displayNameTwo;
     }
 }

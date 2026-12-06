@@ -222,7 +222,9 @@ public sealed class RbnfEngine
     private static double GetQuotient(double number, RbnfRule rule)
     {
         if (rule.Divisor <= 0 || rule.BaseValue <= 0)
+        {
             return number;
+        }
 
         // For rules like "100", the divisor is 100
         var divisor = rule.BaseValue;
@@ -232,7 +234,9 @@ public sealed class RbnfEngine
     private static double GetRemainder(double number, RbnfRule rule)
     {
         if (rule.BaseValue <= 0)
+        {
             return 0;
+        }
 
         // For rules like "100", get the remainder after dividing by 100
         var divisor = rule.BaseValue;
@@ -268,12 +272,16 @@ public sealed class RbnfEngine
         for (var i = start + 1; i < text.Length; i++)
         {
             if (text[i] == '[')
+            {
                 depth++;
+            }
             else if (text[i] == ']')
             {
                 depth--;
                 if (depth == 0)
+                {
                     return i;
+                }
             }
         }
         return -1;

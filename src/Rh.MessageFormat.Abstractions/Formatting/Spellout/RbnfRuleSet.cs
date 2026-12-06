@@ -81,16 +81,24 @@ public sealed class RbnfRuleSet
     {
         // Handle special cases
         if (double.IsNaN(number))
+        {
             return _nanRule;
+        }
 
         if (double.IsInfinity(number))
+        {
             return _infinityRule;
+        }
 
         if (number < 0 && _negativeRule != null)
+        {
             return _negativeRule;
+        }
 
         if (number != Math.Floor(number) && _decimalRule != null)
+        {
             return _decimalRule;
+        }
 
         // Find the appropriate rule by base value
         // Rules are ordered, so we find the largest base value <= number
@@ -98,7 +106,9 @@ public sealed class RbnfRuleSet
         foreach (var rule in Rules)
         {
             if (rule.RuleType != RbnfRuleType.Normal)
+            {
                 continue;
+            }
 
             if (rule.BaseValue <= number)
             {

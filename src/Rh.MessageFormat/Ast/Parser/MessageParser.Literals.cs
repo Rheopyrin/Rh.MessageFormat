@@ -1,110 +1,108 @@
-using System.Runtime.CompilerServices;
+using System.Text;
 using Rh.MessageFormat.Ast.Elements;
-using Rh.MessageFormat.Pools;
 using static Rh.MessageFormat.Constants.Parser;
 
 namespace Rh.MessageFormat.Ast.Parser;
 
 /// <summary>
-/// Literal text parsing methods.
+/// Literal text parsing.
 /// </summary>
 internal sealed partial class MessageParser
 {
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private LiteralElement ParseLiteralText(string pattern, ref int pos, ref int line, ref int column, bool ignoreTag = false)
+    /// <summary>
+    /// Parses literal text, applying ICU apostrophe quoting.
+    /// </summary>
+    private static LiteralElement ParseLiteral(State s, bool inPlural)
     {
-        var start = pos;
-        var startLine = line;
-        var startColumn = column;
-        var sb = StringBuilderPool.Get();
+        var start = s.Pos;
+        var startLine = s.Line;
+        var startColumn = s.Column;
+        StringBuilder? sb = null;
+        var runStart = s.Pos;
 
-        try
+        while (!s.AtEnd)
         {
-            while (pos < pattern.Length)
+            var c = s.Current;
+
+            if (c == Chars.OpenBrace || c == Chars.CloseBrace)
             {
-                var c = pattern[pos];
-
-                if (c == Chars.OpenBrace)
-                {
-                    // End of literal - placeholder starts
-                    break;
-                }
-
-                if (!ignoreTag && c == Chars.LessThan && IsTagStart(pattern, pos))
-                {
-                    // End of literal - tag starts (only when ignoreTag is false)
-                    break;
-                }
-
-                if (c == Chars.Quote)
-                {
-                    // Handle escape sequences
-                    if (pos + 1 < pattern.Length)
-                    {
-                        var next = pattern[pos + 1];
-                        if (next == Chars.Quote)
-                        {
-                            // '' -> '
-                            sb.Append(Chars.Quote);
-                            pos += 2;
-                            column += 2;
-                            continue;
-                        }
-                        if (next == Chars.OpenBrace || next == Chars.CloseBrace || next == Chars.Hash)
-                        {
-                            // Escape sequence - include the escaped char
-                            sb.Append(next);
-                            pos += 2;
-                            column += 2;
-
-                            // Continue until closing quote
-                            while (pos < pattern.Length && pattern[pos] != Chars.Quote)
-                            {
-                                if (pattern[pos] == Chars.Newline)
-                                {
-                                    line++;
-                                    column = 1;
-                                }
-                                else
-                                {
-                                    column++;
-                                }
-                                sb.Append(pattern[pos]);
-                                pos++;
-                            }
-
-                            // Skip closing quote if present
-                            if (pos < pattern.Length && pattern[pos] == Chars.Quote)
-                            {
-                                pos++;
-                                column++;
-                            }
-                            continue;
-                        }
-                    }
-                }
-
-                if (c == Chars.Newline)
-                {
-                    line++;
-                    column = 1;
-                }
-                else
-                {
-                    column++;
-                }
-
-                sb.Append(c);
-                pos++;
+                break;
             }
 
-            var text = sb.ToString();
-            var span = new SourceSpan(start, pos - 1, startLine, startColumn);
-            return new LiteralElement(text, span);
+            if (inPlural && c == Chars.Hash)
+            {
+                break;
+            }
+
+            if (!s.IgnoreTag && c == Chars.LessThan && (IsTagStart(s) || IsClosingTagStart(s)))
+            {
+                break;
+            }
+
+            if (c != Chars.Quote)
+            {
+                s.Advance();
+                continue;
+            }
+
+            // Apostrophe: flush the plain run before it.
+            sb ??= new StringBuilder();
+            sb.Append(s.Text, runStart, s.Pos - runStart);
+
+            var next = s.Peek(1);
+            if (next == Chars.Quote)
+            {
+                // '' is a literal apostrophe
+                sb.Append(Chars.Quote);
+                s.Advance(2);
+            }
+            else if (next == Chars.OpenBrace || next == Chars.CloseBrace ||
+                     (inPlural && next == Chars.Hash) ||
+                     (!s.IgnoreTag && next == Chars.LessThan))
+            {
+                // Quoted literal text up to the next single apostrophe
+                s.Advance();
+                while (!s.AtEnd)
+                {
+                    var q = s.Current;
+                    if (q == Chars.Quote)
+                    {
+                        if (s.Peek(1) == Chars.Quote)
+                        {
+                            sb.Append(Chars.Quote);
+                            s.Advance(2);
+                            continue;
+                        }
+
+                        s.Advance();
+                        break;
+                    }
+
+                    sb.Append(q);
+                    s.Advance();
+                }
+            }
+            else
+            {
+                // A lone apostrophe is literal
+                sb.Append(Chars.Quote);
+                s.Advance();
+            }
+
+            runStart = s.Pos;
         }
-        finally
+
+        string text;
+        if (sb == null)
         {
-            StringBuilderPool.Return(sb);
+            text = s.Text.Substring(start, s.Pos - start);
         }
+        else
+        {
+            sb.Append(s.Text, runStart, s.Pos - runStart);
+            text = sb.ToString();
+        }
+
+        return new LiteralElement(text, new SourceSpan(start, s.Pos - 1, startLine, startColumn));
     }
 }

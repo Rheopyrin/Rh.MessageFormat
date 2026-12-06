@@ -66,10 +66,26 @@ internal sealed class ParsedMessage
         // Unroll for common case: 1-4 elements
         if (len <= 4)
         {
-            if (len > 0) elements[0].Format(ref ctx, output);
-            if (len > 1) elements[1].Format(ref ctx, output);
-            if (len > 2) elements[2].Format(ref ctx, output);
-            if (len > 3) elements[3].Format(ref ctx, output);
+            if (len > 0)
+            {
+                elements[0].Format(ref ctx, output);
+            }
+
+            if (len > 1)
+            {
+                elements[1].Format(ref ctx, output);
+            }
+
+            if (len > 2)
+            {
+                elements[2].Format(ref ctx, output);
+            }
+
+            if (len > 3)
+            {
+                elements[3].Format(ref ctx, output);
+            }
+
             return;
         }
 

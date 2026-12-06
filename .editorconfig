@@ -1,0 +1,6 @@
+root = true
+
+[*.cs]
+# Every if, else and loop body is a block
+csharp_prefer_braces = true:warning
+dotnet_diagnostic.IDE0011.severity = warning

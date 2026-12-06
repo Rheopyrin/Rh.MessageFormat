@@ -37,7 +37,9 @@ public partial class LocaleDataCollector
 
             // Skip files with suffixes (like language-Script)
             if (fileName.Contains('-'))
+            {
                 continue;
+            }
 
             var normalizedLocale = LocaleFilter.Normalize(fileName);
 
@@ -78,14 +80,18 @@ public partial class LocaleDataCollector
 
         // Look for %digits-ordinal rule (the default ordinal formatter)
         if (ruleSets == null || !ruleSets.TryGetValue("%digits-ordinal", out var digitsOrdinal))
+        {
             return null;
+        }
 
         // Rule text such as "=#,##0=$(ordinal,one{st}two{nd}few{rd}other{th})$;"
         foreach (var (_, ruleText) in digitsOrdinal)
         {
             var suffixes = ParseOrdinalSuffixes(ruleText);
             if (suffixes != null && suffixes.Count > 0)
+            {
                 return suffixes;
+            }
         }
 
         return null;
@@ -96,7 +102,9 @@ public partial class LocaleDataCollector
         // Match: $(ordinal,one{st}two{nd}few{rd}other{th})$
         var match = OrdinalSuffixPattern.Match(ruleText);
         if (!match.Success)
+        {
             return null;
+        }
 
         var content = match.Groups[1].Value;
         var suffixes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

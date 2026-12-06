@@ -227,8 +227,7 @@ public class PluralContextTests
             "{n, plural, one {# item} other {# items}}",
             args);
 
-        Assert.Contains("1000000", result);
-        Assert.Contains("items", result);
+        Assert.Equal("1,000,000 items", result);
     }
 
     [Fact]

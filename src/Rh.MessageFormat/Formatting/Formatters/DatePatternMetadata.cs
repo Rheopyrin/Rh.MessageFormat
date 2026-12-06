@@ -123,7 +123,11 @@ internal static class DatePatternMetadata
 
         // Try base locale
         var dashIndex = locale.IndexOf(Common.DashChar);
-        if (dashIndex < 0) dashIndex = locale.IndexOf(Common.UnderscoreChar);
+        if (dashIndex < 0)
+        {
+            dashIndex = locale.IndexOf(Common.UnderscoreChar);
+        }
+
         if (dashIndex > 0)
         {
             var baseLocale = locale.Substring(0, dashIndex);

@@ -18,7 +18,9 @@ public partial class LocaleDataCollector
             foreach (var localeProperty in cardinalRules.EnumerateObject())
             {
                 if (!LocaleFilter.IsSupported(localeProperty.Name))
+                {
                     continue;
+                }
 
                 var normalizedLocale = LocaleFilter.Normalize(localeProperty.Name);
                 var rules = new Dictionary<string, string>();
@@ -31,6 +33,61 @@ public partial class LocaleDataCollector
                 }
 
                 result[normalizedLocale] = rules;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Collects the CLDR plural ranges of each language: the plural category of a range from the
+    /// categories of its start and end, keyed "start:end" (en: "one:other" -> "other").
+    /// </summary>
+    private async Task<Dictionary<string, Dictionary<string, string>>> CollectPluralRangesAsync(CancellationToken ct)
+    {
+        var result = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(_config.Paths.PluralRangesJson))
+        {
+            return result;
+        }
+
+        var rangesPath = Path.Combine(_cldrExtractedDir, _config.Paths.PluralRangesJson);
+        if (!File.Exists(rangesPath))
+        {
+            return result;
+        }
+
+        using var doc = await ReadJsonFileAsync(rangesPath, ct);
+
+        if (doc.RootElement.TryGetProperty("supplemental", out var supplemental) &&
+            supplemental.TryGetProperty("plurals", out var plurals))
+        {
+            foreach (var localeProperty in plurals.EnumerateObject())
+            {
+                if (!LocaleFilter.IsSupported(localeProperty.Name))
+                {
+                    continue;
+                }
+
+                var ranges = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var rangeProperty in localeProperty.Value.EnumerateObject())
+                {
+                    // "pluralRange-start-one-end-other" -> "one:other"
+                    var name = rangeProperty.Name;
+                    const string startMarker = "pluralRange-start-";
+                    const string endMarker = "-end-";
+                    var endIndex = name.IndexOf(endMarker, StringComparison.Ordinal);
+                    if (!name.StartsWith(startMarker, StringComparison.Ordinal) || endIndex < 0)
+                    {
+                        continue;
+                    }
+
+                    var start = name.Substring(startMarker.Length, endIndex - startMarker.Length);
+                    var end = name.Substring(endIndex + endMarker.Length);
+                    ranges[$"{start}:{end}"] = rangeProperty.Value.GetString() ?? "";
+                }
+
+                result[LocaleFilter.Normalize(localeProperty.Name)] = ranges;
             }
         }
 
@@ -50,7 +107,9 @@ public partial class LocaleDataCollector
             foreach (var localeProperty in ordinalRules.EnumerateObject())
             {
                 if (!LocaleFilter.IsSupported(localeProperty.Name))
+                {
                     continue;
+                }
 
                 var normalizedLocale = LocaleFilter.Normalize(localeProperty.Name);
                 var rules = new Dictionary<string, string>();

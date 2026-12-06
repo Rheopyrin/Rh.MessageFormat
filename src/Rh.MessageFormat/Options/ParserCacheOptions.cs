@@ -13,7 +13,8 @@ public sealed class ParserCacheOptions
 
     /// <summary>
     /// Gets or sets the maximum number of parsed messages to cache.
-    /// Default is 1024.
+    /// Default is 1024. A value of 0 or less disables the cache; values from 1 to 2 are raised to 3,
+    /// the smallest capacity the cache supports.
     /// </summary>
     public int MaxCapacity { get; set; } = 1024;
 }
