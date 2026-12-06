@@ -1,5 +1,6 @@
 using System;
 using Rh.MessageFormat.Exceptions;
+using Rh.MessageFormat.Formatting;
 using static Rh.MessageFormat.Constants;
 using static Rh.MessageFormat.Constants.Parser;
 
@@ -82,6 +83,17 @@ internal sealed partial class MessageParser
         {
             Text = text;
             IgnoreTag = ignoreTag;
+        }
+
+        /// <summary>Whether an argument name has the separator of nested keys ("user__name").</summary>
+        public bool HasNestedVariables { get; private set; }
+
+        public void NoteVariable(string name)
+        {
+            if (name.Contains(VariableFlattener.DefaultSeparator, StringComparison.Ordinal))
+            {
+                HasNestedVariables = true;
+            }
         }
 
         public bool AtEnd => Pos >= Text.Length;

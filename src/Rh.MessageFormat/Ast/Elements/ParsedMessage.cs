@@ -34,6 +34,12 @@ internal sealed class ParsedMessage
         _originalPattern = originalPattern;
     }
 
+    /// <summary>
+    /// Whether an argument name of the pattern has the separator of nested keys ("{user__name}"): only then
+    /// are the nested values of argument objects read.
+    /// </summary>
+    public bool HasNestedVariables { get; init; }
+
     public ReadOnlySpan<MessageElement> Elements
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

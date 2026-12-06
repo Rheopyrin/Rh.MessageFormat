@@ -60,4 +60,10 @@ public interface IMessageFormatterOptions
     /// protects against stack overflow from untrusted patterns.
     /// </summary>
     int MaxNestingDepth => Constants.Parser.DefaultMaxNestingDepth;
+
+    /// <summary>
+    /// Gets what to do when an argument object refers back to an object that contains it while its nested
+    /// values are read for <c>{a__b}</c> keys: throw (the default) or leave the reference unexpanded.
+    /// </summary>
+    ReferenceLoopHandling ReferenceLoopHandling => ReferenceLoopHandling.Throw;
 }

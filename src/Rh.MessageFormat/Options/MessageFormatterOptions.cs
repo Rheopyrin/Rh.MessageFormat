@@ -60,4 +60,7 @@ public sealed class MessageFormatterOptions : IMessageFormatterOptions
 
     /// <inheritdoc />
     public int MaxNestingDepth { get; set; } = Constants.Parser.DefaultMaxNestingDepth;
+
+    /// <inheritdoc />
+    public ReferenceLoopHandling ReferenceLoopHandling { get; set; } = ReferenceLoopHandling.Throw;
 }

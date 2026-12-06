@@ -28,6 +28,8 @@ internal sealed partial class MessageParser
             throw s.Error("Expected an argument name");
         }
 
+        s.NoteVariable(name);
+
         s.SkipWhitespace();
         if (s.AtEnd)
         {
@@ -73,6 +75,12 @@ internal sealed partial class MessageParser
         {
             s.Advance(); // ,
             style = ParseStyleText(s, startLine, startColumn);
+            if (knownType == Formatters.DateRange || knownType == Formatters.NumberRange)
+            {
+                // The end variable comes first in the style of a range: "{a, daterange, b, ::yMMMd}"
+                var comma = style.IndexOf(Chars.Comma);
+                s.NoteVariable(comma < 0 ? style : style.Substring(0, comma));
+            }
         }
 
         if (s.AtEnd || s.Current != Chars.CloseBrace)

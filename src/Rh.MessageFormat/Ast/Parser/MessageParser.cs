@@ -53,7 +53,7 @@ internal sealed partial class MessageParser
 
         var state = new State(pattern, ignoreTag);
         var elements = ParseMessage(state, depth: 0, inPlural: false, insideTag: false, nested: false);
-        return new ParsedMessage(elements, pattern);
+        return new ParsedMessage(elements, pattern) { HasNestedVariables = state.HasNestedVariables };
     }
 
     /// <summary>

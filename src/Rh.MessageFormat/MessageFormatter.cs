@@ -92,6 +92,11 @@ public class MessageFormatter : IMessageFormatter
     private readonly bool _ignoreTag;
 
     /// <summary>
+    ///     What reading nested argument values does with a reference loop.
+    /// </summary>
+    private readonly ReferenceLoopHandling _referenceLoopHandling;
+
+    /// <summary>
     ///     Shared empty arguments dictionary for messages without variables.
     /// </summary>
     private static readonly IReadOnlyDictionary<string, object?> EmptyArgs =
@@ -135,6 +140,7 @@ public class MessageFormatter : IMessageFormatter
         _fallbackLocale = _options.DefaultFallbackLocale;
         _requireAllVariables = _options.RequireAllVariables;
         _ignoreTag = _options.IgnoreTag;
+        _referenceLoopHandling = _options.ReferenceLoopHandling;
 
         _locale = locale ?? _fallbackLocale ?? GetCurrentCultureLocale();
         if (_options.MaxNestingDepth < 1)
@@ -237,7 +243,7 @@ public class MessageFormatter : IMessageFormatter
             return FormatMessage(pattern, dictionaryArgs);
         }
 
-        return FormatMessage(pattern, VariableFlattener.ObjectToDictionary(args));
+        return FormatObject(pattern, args, htmlMode: false);
     }
 
     /// <summary>
@@ -264,8 +270,7 @@ public class MessageFormatter : IMessageFormatter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string FormatMessage(string pattern, object? args = null)
     {
-        var dictionary = VariableFlattener.ObjectToDictionary(args);
-        return FormatMessage(pattern, dictionary);
+        return FormatObject(pattern, args, htmlMode: false);
     }
 
     /// <summary>
@@ -300,7 +305,8 @@ public class MessageFormatter : IMessageFormatter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string FormatComplexMessage(string pattern, IReadOnlyDictionary<string, object?> values)
     {
-        var flattenedValues = VariableFlattener.FlattenVariables(values);
+        var flattenedValues = VariableFlattener.FlattenVariables(values, VariableFlattener.DefaultSeparator, null,
+            _referenceLoopHandling);
         return FormatMessage(pattern, flattenedValues);
     }
 
@@ -352,7 +358,7 @@ public class MessageFormatter : IMessageFormatter
             return FormatComplexMessage(pattern, dictionaryValues);
         }
 
-        return FormatComplexMessage(pattern, VariableFlattener.ObjectToDictionary(values));
+        return FormatMessage(pattern, VariableFlattener.FlattenObject(values, _referenceLoopHandling));
     }
 
     /// <summary>
@@ -379,8 +385,7 @@ public class MessageFormatter : IMessageFormatter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string FormatComplexMessage(string pattern, object? values = null)
     {
-        var dictionary = VariableFlattener.ObjectToDictionary(values);
-        return FormatComplexMessage(pattern, dictionary);
+        return FormatMessage(pattern, VariableFlattener.FlattenObject(values, _referenceLoopHandling));
     }
 
     /// <summary>
@@ -464,7 +469,7 @@ public class MessageFormatter : IMessageFormatter
             return FormatHtmlMessage(pattern, dictionaryValues);
         }
 
-        return FormatHtmlMessage(pattern, VariableFlattener.ObjectToDictionary(values));
+        return FormatObject(pattern, values, htmlMode: true);
     }
 
     /// <summary>
@@ -492,8 +497,7 @@ public class MessageFormatter : IMessageFormatter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string FormatHtmlMessage(string pattern, object? values = null)
     {
-        var dictionary = VariableFlattener.ObjectToDictionary(values);
-        return FormatHtmlMessage(pattern, dictionary);
+        return FormatObject(pattern, values, htmlMode: true);
     }
 
     #endregion
@@ -507,18 +511,56 @@ public class MessageFormatter : IMessageFormatter
     /// </summary>
     private string FormatCore(string pattern, IReadOnlyDictionary<string, object?> args, bool ignoreTag, bool htmlMode = false)
     {
+        return FormatParsed(Parse(pattern, ignoreTag), args, htmlMode);
+    }
+
+    /// <summary>
+    ///     Formats a message with the values of an argument object: only its top-level values, as they are,
+    ///     unless the pattern has a nested key ("{user__name}"), which reads every value nested in it.
+    /// </summary>
+    private string FormatObject<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicFields)] T>(
+        string pattern, T args, bool htmlMode)
+    {
+        var message = Parse(pattern, htmlMode || _ignoreTag);
+        var values = message.HasNestedVariables
+            ? VariableFlattener.FlattenObject(args, _referenceLoopHandling)
+            : VariableFlattener.TopLevel(args);
+        return FormatParsed(message, htmlMode ? HtmlEncoder.EscapeValues(values) : values, htmlMode);
+    }
+
+    /// <summary>
+    ///     Parses (or takes from the cache) a message; a parse error is a <see cref="MessageFormatterException"/>.
+    /// </summary>
+    private ParsedMessage Parse(string pattern, bool ignoreTag)
+    {
         if (pattern == null)
         {
             throw new ArgumentNullException(nameof(pattern));
         }
 
+        try
+        {
+            return GetParsedMessage(pattern, ignoreTag);
+        }
+        catch (Exception ex) when (ex is not MessageFormatterException)
+        {
+            throw new MessageFormatterException($"Failed to format the message: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    ///     Formats a parsed message. Every error, including one thrown by a custom formatter or a tag handler, is
+    ///     reported as a <see cref="MessageFormatterException"/> whose <see cref="Exception.InnerException"/> is the
+    ///     original.
+    /// </summary>
+    private string FormatParsed(ParsedMessage message, IReadOnlyDictionary<string, object?>? args, bool htmlMode)
+    {
         args ??= EmptyArgs;
 
         var output = StringBuilderPool.Get();
         try
         {
-            var message = GetParsedMessage(pattern, ignoreTag);
-
             var ctx = new FormatterContext(
                 args,
                 _culture,

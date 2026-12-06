@@ -678,6 +678,24 @@ formatter.FormatComplexMessage(
 // Result: "City: New York"
 ```
 
+`FormatMessage` and `FormatHtmlMessage` read nested values the same way, but only when the pattern has a
+nested key such as `{user__name}`. Otherwise they read only the top-level values of the argument object and
+format each as it is: a number or date as such, any other object with `ToString()`
+(`new { v = new Version(1, 2, 3) }` gives `{v}` as `1.2.3`).
+
+Nested values are read down to strings, numbers, dates, enums, other `IFormattable` values and collections.
+An object gives its public instance properties that have a public getter, and its public instance fields; it
+also keeps its own key, so `{user}` is the object itself. A dictionary gives its string keys.
+
+- **Reference loops.** When an object refers back to an object that contains it (`node.Child.Parent == node`),
+  a `MessageFormatterException` names the key of the loop. With
+  `ReferenceLoopHandling = ReferenceLoopHandling.Ignore` the reference is not expanded instead: an object
+  there stays a value, a dictionary is left out. The same object used twice without a loop is read twice.
+- **Depth.** Values nested deeper than 64 levels fail with a `MessageFormatterException`. This covers objects
+  that make a new object on each read, such as `DirectoryInfo.Root`.
+- **Failed reads.** When a getter throws, a `MessageFormatterException` names the key, and its
+  `InnerException` is the original exception.
+
 ### FormatHtmlMessage - Safe HTML Formatting
 
 For messages containing HTML markup, use `FormatHtmlMessage` which HTML-escapes variable values to prevent XSS:
@@ -702,7 +720,8 @@ var options = new MessageFormatterOptions
     DefaultFallbackLocale = "en",
     CldrDataProvider = new CldrDataProvider(),  // CLDR data source
     CultureInfoCache = new CultureInfoCache(),  // CultureInfo caching
-    MaxNestingDepth = 100                       // Deeper patterns are rejected (default 100)
+    MaxNestingDepth = 100,                      // Deeper patterns are rejected (default 100)
+    ReferenceLoopHandling = ReferenceLoopHandling.Throw  // Or Ignore: see "Nested Object Support"
 };
 
 var formatter = new MessageFormatter("de-DE", options);
