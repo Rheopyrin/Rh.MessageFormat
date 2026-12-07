@@ -20,12 +20,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -33,7 +33,7 @@ jobs:
         run: dotnet restore
 
       - name: Cache CLDR data
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/rh-messageformat-cldr
           key: cldr-data-${{ hashFiles('src/scripts/sync-cldr.sh') }}
@@ -61,12 +61,12 @@ jobs:
       id-token: write # OIDC token for NuGet trusted publishing
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -74,7 +74,7 @@ jobs:
         run: dotnet restore
 
       - name: Cache CLDR data
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/rh-messageformat-cldr
           key: cldr-data-${{ hashFiles('src/scripts/sync-cldr.sh') }}
