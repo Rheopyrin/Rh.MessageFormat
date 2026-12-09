@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <PackageId>Rh.MessageFormat</PackageId>
-    <PackageTags>messageformat,messageformatter,ui,messages,formatting,plural,pluralization,singular,select,strings,stringformat,format</PackageTags>
+    <Description>ICU MessageFormat for .NET, formatted as ICU does, with CLDR 49 data for 600+ locales: plural, select and selectordinal, numbers and currencies with number skeletons, dates and times, rich-text tags and safe HTML. Optional packages add units, lists, relative time, date ranges and spellout. Trimmable and Native AOT ready.</Description>
+    <PackageTags>$(PackageTags);formatjs;plural;pluralization;select;selectordinal;number-format;date-format;string-format;native-aot</PackageTags>
     <IsTrimmable>true</IsTrimmable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>

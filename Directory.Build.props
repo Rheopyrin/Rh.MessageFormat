@@ -11,6 +11,8 @@
         <Nullable>enable</Nullable>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
+        <PackageTags>icu;messageformat;icu-messageformat;cldr;i18n;l10n;localization;globalization</PackageTags>
+        <PackageReleaseNotes>https://github.com/Rheopyrin/Rh.MessageFormat/blob/master/CHANGELOG.md</PackageReleaseNotes>
         <VersionPrefix>0.8.0</VersionPrefix>
     </PropertyGroup>
 </Project>

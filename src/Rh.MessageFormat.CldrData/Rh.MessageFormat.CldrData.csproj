@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>Rh.MessageFormat.CldrData</PackageId>
-    <Description>CLDR locale data with lazy loading for Rh.MessageFormat</Description>
+    <Description>CLDR 49 locale data for Rh.MessageFormat (ICU MessageFormat for .NET): plural rules, number and currency formats, calendars and week data for 600+ locales, loaded per locale on first use.</Description>
+    <PackageTags>$(PackageTags);plural-rules;currency</PackageTags>
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>

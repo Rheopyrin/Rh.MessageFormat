@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>Rh.MessageFormat.Abstractions</PackageId>
-    <Description>Interfaces and models for Rh.MessageFormat</Description>
+    <Description>Interfaces and models shared by Rh.MessageFormat (ICU MessageFormat for .NET) and its CLDR data packages.</Description>
+    <PackageTags>$(PackageTags);abstractions</PackageTags>
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
